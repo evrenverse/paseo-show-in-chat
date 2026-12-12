@@ -1,0 +1,9 @@
+{
+  "id": "show-in-chat",
+  "name": "Show in chat",
+  "description": "Agents show a file from their workspace as a card in the chat by writing one hidden line: HTML pages run in a sandboxed frame, images show as images, and a page or its choice buttons can send one answer back.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.20.0"
+  }
+}

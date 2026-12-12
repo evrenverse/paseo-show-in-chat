@@ -1,0 +1,96 @@
+# Show in chat for Paseo
+
+An agent of [Paseo](https://paseo.sh) shows a file from its workspace as a card under its message by writing one
+hidden line. HTML pages run their scripts in a sandboxed frame, images show as images, and **Show full size** opens
+the file on its own screen. Only the line enters the agent's context, never the file.
+
+## Install
+
+```sh
+paseo plugin add git:evrenverse/paseo-show-in-chat
+```
+
+You need a Paseo daemon 0.20.0 or newer. The plugin runs on the daemon, and every app connected to that daemon shows
+the cards.
+
+To stay on a release instead of `main`, add its tag, for example `--ref v0.1.0`. The
+[releases](https://github.com/evrenverse/paseo-show-in-chat/releases) list every version.
+
+## Update and remove
+
+```sh
+paseo plugin update show-in-chat                # review and apply an update
+paseo plugin update show-in-chat --ref v0.1.0   # switch to a release
+paseo plugin remove show-in-chat
+```
+
+## How agents use it
+
+The plugin appends an instruction of about 1,500 characters to each agent's system prompt. The agent then writes a line such as:
+
+```html
+<!-- show: docs/draft.html#pricing "Checkout draft" width=1280 choices="Take A|Take B" -->
+```
+
+- **path**: relative to the agent's working folder or absolute, without spaces. An optional `#anchor` opens the page
+  there.
+- **title**: optional, defaults to the file name.
+- **width**: HTML only. The page is laid out at that width and scaled down to fit the card.
+- **choices**: up to 6 buttons under the card. The clicked text goes to the agent as the user's answer.
+
+A page's own buttons can call `paseo.reply("text")`; the user confirms it in a dialog. Each card sends at most one
+answer. Up to 4 lines per turn make cards, and a line inside a code block or code span makes none. A line with a
+token the plugin does not know still makes a card from what it understands, so a mistake shows up as a card (a
+path with a space as "File not found") instead of nothing.
+
+## What can be shown
+
+- HTML pages (`.html`, `.htm`) and `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.svg` images, up to 20 MB. A
+  larger file is not read. SVG images do not show in the native apps.
+- Files in the agent's working folder, in a worktree that git confirms as one of the same repository, or in the
+  Claude Code scratch folder `/tmp/claude-<uid>`, which all Claude Code sessions of the user share. Anything else
+  is refused.
+- Images a page references by relative path in a `src` or `href` value, or in a quoted script string starting with
+  `./` or `../`, are inlined and count toward the 20 MB. CSS `url()`, `srcset`, `poster` and paths with a query or
+  `%20` are not. Pages get no network: inline CSS and scripts, no web fonts or CDN scripts.
+- A card shows a snapshot taken when the turn ends, so changing the file later leaves older cards as they were.
+  Snapshots live in `~/.paseo/plugin-data/show-in-chat`. Those older than 30 days are removed when the plugin
+  starts; their cards then say the file could not be loaded.
+
+## Security
+
+Pages run in Paseo's sandboxed `HtmlFrame`. They cannot reach the Paseo session, its storage or cookies, and the
+frame's Content Security Policy blocks fetch, XHR, WebSockets, forms, popups and loading anything from the network.
+That keeps an ordinary page offline: a stray link, a CDN script or a web font goes nowhere.
+
+It does not stop a hostile page, one written by a prompt-injected agent or taken from an untrusted repository. A page
+with scripts can still send data out through channels the policy does not cover. Measured in December 2026 against
+Paseo 0.21.1's web frame in Chrome 159, Firefox 159 and WebKit 27.2:
+
+- **WebRTC**, in every engine: STUN and TURN requests to any host or IP address. Removing `RTCPeerConnection` from the
+  page does not help, as a child frame the page creates brings its own.
+- **Navigation**, on web: a page that loads another address sends that request before Paseo stops it and blanks the
+  frame; the card then says so. Chrome also looks up and connects to the host of a frame the page creates.
+- **Link hints** in Firefox: `<link rel=preconnect>` looks up and connects to its host.
+
+The native apps were not tested. The allowed folders guard against mistakes, such as a path that leaves the workspace
+by accident, not against a hostile agent, which can copy any file it can read into its working folder.
+
+So a card opens no channel to an agent that already has network access through its shell. For an agent sandboxed
+without network it does: its pages can send out what it read.
+
+## Development
+
+Needs Node 22.18 or newer, which runs the TypeScript tests directly.
+
+```sh
+npm install
+npm test
+npm run typecheck
+paseo plugin install "$PWD"       # load this checkout
+paseo plugin reload show-in-chat  # pick up changes
+```
+
+## License
+
+[MIT](LICENSE)

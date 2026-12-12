@@ -1,0 +1,258 @@
+import type { PluginTheme } from "@getpaseo/plugin";
+import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { HtmlFrame, Modal, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Image, Pressable, Text, View } from "react-native";
+import { readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
+import { nextRequest, pageHtml, readReply } from "./frame.ts";
+import { formatBytes, loadSnapshot } from "./load.ts";
+import { frameBox } from "./view.ts";
+
+// A card without a width follows its page up to this height; a longer page scrolls inside the frame.
+const CARD_HEIGHT = { max: 900 } as const;
+
+const REASONS: Record<NonNullable<CardData["error"]>, string> = {
+  "not-found": "File not found.",
+  "not-allowed": "The file is outside the allowed folders.",
+  "wrong-type": "This file type is not shown.",
+  "too-large": "The file is too large or unreadable.",
+};
+
+const REPLY_NOTES = { answered: "Already answered.", failed: "Answer not sent." } as const;
+
+type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientContext };
+
+export function Card({ client, agentId, item, theme }: CardProps) {
+  const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
+  const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
+  const [available, setAvailable] = useState(0);
+  const [unreadable, setUnreadable] = useState(false);
+  const { note, done, asked, reply, ask, dismiss, setNote } = useReply(client, agentId, rowId);
+  const muted = { color: theme.colors.foregroundMuted };
+
+  const open = () =>
+    client.openScreen({
+      screenId: "view",
+      params: {
+        agentId,
+        rowId,
+        title,
+        kind,
+        mime,
+        width: width === null ? "" : String(width),
+        choices: choices.join("|"),
+        anchor: anchor ?? "",
+      },
+    });
+
+  let body;
+  if (error !== null) body = <Text style={[muted, styles.line]}>{REASONS[error]}</Text>;
+  else if (failed || unreadable) body = <Text style={[muted, styles.line]}>The file could not be loaded.</Text>;
+  else if (text === null || available === 0) body = <Text style={[muted, styles.line]}>Loading…</Text>;
+  else if (kind === "image") body = <CardImage uri={`data:${mime};base64,${text}`} available={available} onFail={() => setUnreadable(true)} />;
+  else body = <Frame html={text} anchor={anchor} width={width} available={available} availableHeight={null} onAsk={ask} onNote={setNote} />;
+
+  return (
+    <View style={[styles.card, { borderColor: theme.colors.border }]}>
+      <View style={styles.header}>
+        <Text numberOfLines={1} style={[styles.title, { color: theme.colors.foreground }]}>
+          {title}
+        </Text>
+        {error === null ? (
+          <Pressable accessibilityRole="button" onPress={open} style={({ pressed }) => buttonStyle(theme, pressed)}>
+            <Text style={{ color: theme.colors.foreground }}>Show full size</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}>{body}</View>
+      {error === null ? <Choices choices={choices} disabled={done} theme={theme} onChoose={reply} /> : null}
+      {note === null ? null : <Text style={[muted, styles.line]}>{note}</Text>}
+      <Text numberOfLines={1} style={[muted, styles.footer]}>
+        {bytes > 0 ? `${path} · ${formatBytes(bytes)}` : path}
+      </Text>
+      <Confirm text={asked} theme={theme} onSend={reply} onClose={dismiss} />
+    </View>
+  );
+}
+
+/**
+ * The card's note and its one reply, shared by the page's `paseo.reply` and the choice buttons. A choice button
+ * replies at once; a page only asks, and `asked` waits in the dialog for the owner.
+ */
+export function useReply(client: PluginClientContext, agentId: string, rowId: string) {
+  const [note, setNote] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [asked, setAsked] = useState<string | null>(null);
+  const replied = useRef(false);
+  const reply = (text: string) => {
+    // One reply per card; the server refuses a second one too.
+    if (replied.current || !text) return;
+    replied.current = true;
+    setDone(true);
+    setAsked(null);
+    // A failed reply says so: the owner then types the answer by hand.
+    client.rpc(replyRpc, { agentId, rowId, text }).then(
+      ({ status }) => {
+        if (status !== "sent") console.warn(`show-in-chat: reply ${status}`);
+        setNote(status === "sent" ? `Sent: ${text}` : REPLY_NOTES[status]);
+      },
+      (reason: unknown) => {
+        console.error("show-in-chat: reply failed", reason);
+        setNote(REPLY_NOTES.failed);
+      },
+    );
+  };
+  const ask = (text: string) => setAsked((open) => nextRequest(open, replied.current, text));
+  return { note, done, asked, reply, ask, dismiss: () => setAsked(null), setNote };
+}
+
+/** The dialog a page's reply waits in. Mounted only while a page asks, so a card holds no dialog until then. */
+export function Confirm({ text, theme, onSend, onClose }: { text: string | null; theme: PluginTheme; onSend(text: string): void; onClose(): void }) {
+  if (text === null) return null;
+  const label = { color: theme.colors.foreground };
+  return (
+    <Modal title="Send answer?" open onOpenChange={(open) => (open ? undefined : onClose())}>
+      <Modal.Content>
+        <Text style={label}>“{text}”</Text>
+        <View style={styles.actions}>
+          <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => buttonStyle(theme, pressed)}>
+            <Text style={label}>Cancel</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => onSend(text)} style={({ pressed }) => buttonStyle(theme, pressed)}>
+            <Text style={label}>Send</Text>
+          </Pressable>
+        </View>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+/** One button per choice, wrapping onto more lines; dimmed and off once the card has replied. */
+export function Choices({ choices, disabled, theme, onChoose }: { choices: string[]; disabled: boolean; theme: PluginTheme; onChoose(text: string): void }) {
+  if (choices.length === 0) return null;
+  return (
+    <View style={styles.choices}>
+      {choices.map((choice, index) => (
+        <Pressable
+          key={index}
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={() => onChoose(choice)}
+          style={({ pressed }) => [buttonStyle(theme, pressed), disabled && styles.off]}
+        >
+          <Text style={{ color: theme.colors.foreground }}>{choice}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function buttonStyle(theme: PluginTheme, pressed: boolean) {
+  return [styles.button, { borderColor: theme.colors.border, backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1 }];
+}
+
+/** The row's snapshot once `wanted`; `failed` after a rejected load. Shared by the card and the screen. */
+export function useSnapshot(client: PluginClientContext, agentId: string, rowId: string, wanted: boolean) {
+  const [text, setText] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    setText(null);
+    setFailed(false);
+    loadSnapshot((input) => client.rpc(readRpc, input), agentId, rowId).then(
+      (loaded) => current && setText(loaded),
+      (reason: unknown) => {
+        console.error("show-in-chat: snapshot failed", reason);
+        if (current) setFailed(true);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [wanted, agentId, rowId]);
+  return { text, failed };
+}
+
+// At most the card's width and never larger than the picture itself, keeping its aspect ratio. A size that cannot be
+// read (an SVG in the native apps) fails the card's load instead of leaving its body empty.
+function CardImage({ uri, available, onFail }: { uri: string; available: number; onFail(): void }) {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    Image.getSize(
+      uri,
+      (width, height) => setSize({ width, height }),
+      (reason: unknown) => {
+        console.error("show-in-chat: image size failed", reason);
+        onFail();
+      },
+    );
+  }, [uri]);
+  if (size === null) return null;
+  const width = Math.min(size.width, available);
+  return <Image source={{ uri }} style={{ width, height: (width * size.height) / size.width }} resizeMode="contain" />;
+}
+
+/** The page's frame; `availableHeight: null` sizes it as a card, a number fills a screen of that height. */
+export function Frame(props: {
+  html: string;
+  anchor: string | null;
+  width: number | null;
+  available: number;
+  availableHeight: number | null;
+  onAsk(text: string): void;
+  onNote(note: string): void;
+}) {
+  const { html, anchor, width, available, availableHeight, onAsk, onNote } = props;
+  // One string per page: a new one each render would have Paseo's frame compare megabytes.
+  const page = useMemo(() => pageHtml(html, anchor), [html, anchor]);
+  const frame = {
+    html: page,
+    // A page can post anything; only its reply request counts, and the owner still confirms that.
+    onMessage: (message: unknown) => {
+      const text = readReply(message);
+      if (text !== null) onAsk(text);
+    },
+    onError: (event: HtmlFrameErrorEvent) => {
+      if (event.type === "navigation") onNote("The page tried to open another address and was stopped.");
+      if (event.type === "load") onNote("The file could not be loaded.");
+    },
+  };
+
+  // Without a width Paseo's frame sizes itself: a card follows its page, a screen is filled.
+  if (width === null) {
+    return availableHeight === null ? (
+      <View style={styles.page}>
+        <HtmlFrame {...frame} autoHeight={CARD_HEIGHT} height={300} />
+      </View>
+    ) : (
+      <View style={[styles.page, styles.fill]}>
+        <HtmlFrame {...frame} fill />
+      </View>
+    );
+  }
+  // The scale does not shrink the frame's layout box, so the outer box clips it.
+  const box = frameBox({ width, availableWidth: available, availableHeight });
+  return (
+    <View style={[styles.page, { height: box.boxHeight, overflow: "hidden" }]}>
+      <View style={{ width: box.frameWidth, height: box.frameHeight, transform: [{ scale: box.scale }], transformOrigin: "left top" }}>
+        <HtmlFrame {...frame} height={box.frameHeight} />
+      </View>
+    </View>
+  );
+}
+
+const styles = {
+  card: { borderWidth: 1, borderRadius: 8, overflow: "hidden", marginVertical: 4 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  title: { flex: 1, fontWeight: "600" },
+  button: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
+  off: { opacity: 0.5 },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  actions: { flexDirection: "row", justifyContent: "flex-end", gap: 8 },
+  // Pages are designed light: on a dark theme a transparent frame leaves their black text unreadable.
+  page: { backgroundColor: "#ffffff" },
+  fill: { flex: 1 },
+  line: { paddingHorizontal: 12, paddingVertical: 8 },
+  footer: { paddingHorizontal: 12, paddingVertical: 6, fontSize: 12 },
+} as const;
