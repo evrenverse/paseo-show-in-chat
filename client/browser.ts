@@ -12,3 +12,13 @@ export async function reachable(probe: string, id: string, get: (url: string) =>
   }
   return (await answer) === id;
 }
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Whether this app may be on the daemon's computer at all: the desktop app, or a web app opened at a loopback address.
+ * Anywhere else a probe can only fail, and Chrome would ask for local network access first.
+ */
+export function mayProbe(platform: "ios" | "android" | "web", desktop: boolean, hostname: string): boolean {
+  return platform === "web" && (desktop || LOOPBACK.has(hostname));
+}

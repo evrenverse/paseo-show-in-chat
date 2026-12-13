@@ -4,7 +4,7 @@ import { HtmlFrame, Modal, type HtmlFrameErrorEvent } from "@getpaseo/plugin/cli
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import { linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
-import { reachable } from "./browser.ts";
+import { mayProbe, reachable } from "./browser.ts";
 import { nextRequest, pageHtml, readReply } from "./frame.ts";
 import { formatBytes, loadSnapshot } from "./load.ts";
 import { frameBox } from "./view.ts";
@@ -23,10 +23,10 @@ const REPLY_NOTES = { answered: "Already answered.", failed: "Answer not sent." 
 
 type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientContext };
 
-export function Card({ client, agentId, item, theme }: CardProps) {
+export function Card({ client, agentId, item, theme, layout }: CardProps) {
   const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
   const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
-  const browserUrl = useBrowserUrl(client, agentId, rowId, mime, error === null);
+  const browserUrl = useBrowserUrl(client, agentId, rowId, mime, error === null && mayProbe(layout.platform, DESKTOP, HOSTNAME));
   const [available, setAvailable] = useState(0);
   const [unreadable, setUnreadable] = useState(false);
   const { note, done, asked, reply, ask, dismiss, setNote } = useReply(client, agentId, rowId);
@@ -186,6 +186,10 @@ export function useSnapshot(client: PluginClientContext, agentId: string, rowId:
   }, [wanted, agentId, rowId]);
   return { text, failed };
 }
+
+// Paseo's desktop app marks its window with `paseoDesktop`; the native apps have no location.
+const DESKTOP = typeof (globalThis as { paseoDesktop?: unknown }).paseoDesktop === "object";
+const HOSTNAME = (globalThis as { location?: { hostname?: string } }).location?.hostname ?? "";
 
 /** The card's address in the default browser once `wanted`, and only when this app runs on the daemon's computer. */
 function useBrowserUrl(client: PluginClientContext, agentId: string, rowId: string, mime: string, wanted: boolean): string | null {

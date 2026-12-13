@@ -8,6 +8,9 @@ import { validId, type SnapshotStore } from "./store.ts";
 export const CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'";
 
+// An image in the card is an inert data: image; in the browser an SVG would run its scripts, so it gets none.
+export const IMAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+
 const HEADERS = {
   "Content-Security-Policy": CSP,
   "X-Content-Type-Options": "nosniff",
@@ -49,8 +52,9 @@ export class SnapshotWeb {
     const listening = this.listening;
     this.listening = null;
     if (!listening) return;
-    const { server } = await listening;
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    // A listener that never started has nothing to close.
+    const started = await listening.catch(() => null);
+    if (started) await new Promise<void>((resolve) => started.server.close(() => resolve()));
   }
 
   private listen(): Promise<{ server: Server; origin: string }> {
@@ -62,7 +66,11 @@ export class SnapshotWeb {
           response.end();
         });
       });
-      server.once("error", reject);
+      // Rejects the start; any later error (an accept EMFILE) is logged instead of thrown into the daemon.
+      server.on("error", (error) => {
+        console.error("listener failed", error);
+        reject(error);
+      });
       // A daemon that stops is not held open by this listener, nor is a test run.
       server.listen(0, "127.0.0.1", () => {
         server.unref();
@@ -87,7 +95,8 @@ export class SnapshotWeb {
       return;
     }
     const html = card.mime === "text/html";
-    response.writeHead(200, { ...HEADERS, "Content-Type": html ? "text/html; charset=utf-8" : card.mime });
+    const type = html ? "text/html; charset=utf-8" : card.mime;
+    response.writeHead(200, { ...HEADERS, "Content-Security-Policy": html ? CSP : IMAGE_CSP, "Content-Type": type });
     response.end(html ? content : Buffer.from(content, "base64"));
   }
 }

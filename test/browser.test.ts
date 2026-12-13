@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { reachable } from "../client/browser.ts";
+import { mayProbe, reachable } from "../client/browser.ts";
 
 test("the probe counts only when it answers the id", async () => {
   const get = async () => "abc";
@@ -23,4 +23,15 @@ test("a failed probe is not reachable", async () => {
     throw new TypeError("fetch failed");
   };
   assert.equal(await reachable("http://127.0.0.1:3/probe", "abc", get), false);
+});
+
+test("only the desktop app and a web app opened on this computer probe", () => {
+  assert.equal(mayProbe("web", true, "app.example"), true);
+  assert.equal(mayProbe("web", false, "localhost"), true);
+  assert.equal(mayProbe("web", false, "127.0.0.1"), true);
+  assert.equal(mayProbe("web", false, "[::1]"), true);
+  assert.equal(mayProbe("web", false, "192.168.1.5"), false);
+  assert.equal(mayProbe("web", false, "app.example"), false);
+  assert.equal(mayProbe("ios", false, ""), false);
+  assert.equal(mayProbe("android", false, ""), false);
 });

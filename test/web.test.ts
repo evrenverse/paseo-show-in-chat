@@ -4,7 +4,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SnapshotStore } from "../server/store.ts";
-import { CSP, SnapshotWeb } from "../server/web.ts";
+import type { Server } from "node:http";
+import { CSP, IMAGE_CSP, SnapshotWeb } from "../server/web.ts";
 
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
 
@@ -40,7 +41,13 @@ test("an image card is served as its bytes with its type", async (t) => {
   assert.equal(response.status, 200);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PNG);
   assert.equal(response.headers.get("content-type"), "image/png");
-  assert.equal(response.headers.get("content-security-policy"), CSP);
+  assert.equal(response.headers.get("content-security-policy"), IMAGE_CSP);
+});
+
+test("an image runs no scripts in the browser, as in the card where it is an inert image", () => {
+  assert.doesNotMatch(IMAGE_CSP, /script-src/);
+  assert.match(IMAGE_CSP, /^default-src 'none';/);
+  assert.match(IMAGE_CSP, /; sandbox$/);
 });
 
 test("the probe answers the id to any origin", async (t) => {
@@ -81,5 +88,26 @@ test("close stops the listener", async (t) => {
   const { probe } = await web.link("a1", "r1", "text/html");
   await web.close();
   await assert.rejects(fetch(probe));
+  await web.close();
+});
+
+// Reaches into the private listener: a failure there cannot be produced from outside.
+const internals = (web: SnapshotWeb) => web as unknown as { listening: Promise<{ server: Server }> | null };
+
+test("listener errors after the start are logged, never thrown into the daemon", async (t) => {
+  const { web } = await setup(t);
+  const error = t.mock.method(console, "error", () => {});
+  await web.link("a1", "r1", "text/html");
+  const { server } = await internals(web).listening!;
+  server.emit("error", new Error("accept EMFILE"));
+  server.emit("error", new Error("accept EMFILE"));
+  assert.equal(error.mock.callCount(), 2);
+});
+
+test("close after a failed start resolves", async (t) => {
+  const { web } = await setup(t);
+  const failed = Promise.reject(new Error("listen EADDRINUSE"));
+  failed.catch(() => {});
+  internals(web).listening = failed as Promise<{ server: Server }>;
   await web.close();
 });
