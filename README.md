@@ -2,7 +2,8 @@
 
 An agent of [Paseo](https://paseo.sh) shows a file from its workspace as a card under its message by writing one
 hidden line. HTML pages run their scripts in a sandboxed frame, images show as images, and **Show full size** opens
-the file on its own screen. Only the line enters the agent's context, never the file.
+the file on its own screen. On the computer that runs Paseo's daemon, **Show in default browser** opens it in the
+system's browser. Only the line enters the agent's context, never the file.
 
 ## Install
 
@@ -78,6 +79,12 @@ by accident, not against a hostile agent, which can copy any file it can read in
 
 So a card opens no channel to an agent that already has network access through its shell. For an agent sandboxed
 without network it does: its pages can send out what it read.
+
+**Show in default browser** gets the snapshot from a listener the plugin starts on `127.0.0.1`, at an address holding
+a secret per card. The button appears only in an app that reaches that listener and gets the daemon's id back, so not
+on a phone or another computer. The browser applies the frame's Content Security Policy, but the page runs outside
+Paseo's frame: its links and navigation work as on any page, and `paseo.reply()` does nothing there. The addresses
+stop working when the daemon restarts.
 
 ## Development
 
