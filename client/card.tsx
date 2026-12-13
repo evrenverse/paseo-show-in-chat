@@ -1,9 +1,10 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginClientContext, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { HtmlFrame, Modal, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
-import { readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
+import { linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
+import { reachable } from "./browser.ts";
 import { nextRequest, pageHtml, readReply } from "./frame.ts";
 import { formatBytes, loadSnapshot } from "./load.ts";
 import { frameBox } from "./view.ts";
@@ -25,6 +26,7 @@ type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientConte
 export function Card({ client, agentId, item, theme }: CardProps) {
   const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
   const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
+  const browserUrl = useBrowserUrl(client, agentId, rowId, mime, error === null);
   const [available, setAvailable] = useState(0);
   const [unreadable, setUnreadable] = useState(false);
   const { note, done, asked, reply, ask, dismiss, setNote } = useReply(client, agentId, rowId);
@@ -63,6 +65,17 @@ export function Card({ client, agentId, item, theme }: CardProps) {
             <Text style={{ color: theme.colors.foreground }}>Show full size</Text>
           </Pressable>
         ) : null}
+        {browserUrl === null ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              openExternalUrl(anchor ? `${browserUrl}#${anchor}` : browserUrl).catch((reason: unknown) => console.error("show-in-chat: open failed", reason))
+            }
+            style={({ pressed }) => buttonStyle(theme, pressed)}
+          >
+            <Text style={{ color: theme.colors.foreground }}>Show in default browser</Text>
+          </Pressable>
+        )}
       </View>
       <View onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}>{body}</View>
       {error === null ? <Choices choices={choices} disabled={done} theme={theme} onChoose={reply} /> : null}
@@ -172,6 +185,26 @@ export function useSnapshot(client: PluginClientContext, agentId: string, rowId:
     };
   }, [wanted, agentId, rowId]);
   return { text, failed };
+}
+
+/** The card's address in the default browser once `wanted`, and only when this app runs on the daemon's computer. */
+function useBrowserUrl(client: PluginClientContext, agentId: string, rowId: string, mime: string, wanted: boolean): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    setUrl(null);
+    client
+      .rpc(linkRpc, { agentId, rowId, mime })
+      .then(async (link) => {
+        if ((await reachable(link.probe, link.id)) && current) setUrl(link.url);
+      })
+      .catch((reason: unknown) => console.error("show-in-chat: link failed", reason));
+    return () => {
+      current = false;
+    };
+  }, [wanted, agentId, rowId, mime]);
+  return url;
 }
 
 // At most the card's width and never larger than the picture itself, keeping its aspect ratio. A size that cannot be
