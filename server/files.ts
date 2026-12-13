@@ -18,6 +18,8 @@ const MIMES: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
+export const SHOWN_MIMES: ReadonlySet<string> = new Set(Object.values(MIMES));
+
 export const mimeOf = (file: string): string => MIMES[path.extname(file).toLowerCase()] ?? "application/octet-stream";
 
 export function kindOf(file: string): FileKind | null {

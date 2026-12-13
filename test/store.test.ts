@@ -77,3 +77,12 @@ test("prune removes files older than the age and keeps newer ones", async () => 
   assert.deepEqual(await readdir(path.join(pruneRoot, "agent-2")), []);
   assert.equal(await new SnapshotStore(path.join(tmp, "missing")).prune(30 * day, now), 0);
 });
+
+test("content returns the whole snapshot past one chunk and null when missing", async () => {
+  const store = new SnapshotStore(root);
+  const text = "x".repeat(CHUNK_CHARS + 5);
+  await store.write("agent-1", "whole", text);
+  assert.equal(await store.content("agent-1", "whole"), text);
+  assert.equal(await store.content("agent-1", "nope"), null);
+  assert.equal(await store.content("../x", "r"), null);
+});

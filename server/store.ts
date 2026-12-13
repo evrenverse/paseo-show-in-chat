@@ -29,10 +29,16 @@ export class SnapshotStore {
     await writeFile(this.file(agentId, rowId, ".snap"), content);
   }
 
+  /** The whole snapshot, or null when there is none. */
+  async content(agentId: string, rowId: string): Promise<string | null> {
+    if (!validId(agentId) || !validId(rowId)) return null;
+    return readFile(this.file(agentId, rowId, ".snap"), "utf8").catch(ifMissing(null));
+  }
+
   async read(agentId: string, rowId: string, offset: number): Promise<{ chunk: string; total: number } | null> {
-    if (!validId(agentId) || !validId(rowId) || !Number.isSafeInteger(offset) || offset < 0) return null;
+    if (!Number.isSafeInteger(offset) || offset < 0) return null;
     // shortcut: read loads the whole file per chunk; keep the text in memory per row if 20 MB files feel slow.
-    const text = await readFile(this.file(agentId, rowId, ".snap"), "utf8").catch(ifMissing(null));
+    const text = await this.content(agentId, rowId);
     return text === null ? null : { chunk: text.slice(offset, offset + CHUNK_CHARS), total: text.length };
   }
 
