@@ -26,11 +26,18 @@ type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientConte
 export function Card({ client, agentId, item, theme, layout }: CardProps) {
   const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
   const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
-  const browserUrl = useBrowserUrl(client, agentId, rowId, mime, error === null && mayProbe(layout.platform, DESKTOP, HOSTNAME));
+  const local = useOnDaemonComputer(client, agentId, rowId, mime, error === null && mayProbe(layout.platform, DESKTOP, HOSTNAME));
   const [available, setAvailable] = useState(0);
   const [unreadable, setUnreadable] = useState(false);
   const { note, done, asked, reply, ask, dismiss, setNote } = useReply(client, agentId, rowId);
   const muted = { color: theme.colors.foregroundMuted };
+
+  // A fresh address on each press: one fetched when the card mounted dies with a daemon restart or plugin reload.
+  const openBrowser = () =>
+    client
+      .rpc(linkRpc, { agentId, rowId, mime })
+      .then(({ url }) => openExternalUrl(anchor ? `${url}#${anchor}` : url))
+      .catch((reason: unknown) => console.error("show-in-chat: open failed", reason));
 
   const open = () =>
     client.openScreen({
@@ -65,17 +72,11 @@ export function Card({ client, agentId, item, theme, layout }: CardProps) {
             <Text style={{ color: theme.colors.foreground }}>Show full size</Text>
           </Pressable>
         ) : null}
-        {browserUrl === null ? null : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() =>
-              openExternalUrl(anchor ? `${browserUrl}#${anchor}` : browserUrl).catch((reason: unknown) => console.error("show-in-chat: open failed", reason))
-            }
-            style={({ pressed }) => buttonStyle(theme, pressed)}
-          >
+        {local ? (
+          <Pressable accessibilityRole="button" onPress={openBrowser} style={({ pressed }) => buttonStyle(theme, pressed)}>
             <Text style={{ color: theme.colors.foreground }}>Show in default browser</Text>
           </Pressable>
-        )}
+        ) : null}
       </View>
       <View onLayout={(event) => setAvailable(event.nativeEvent.layout.width)}>{body}</View>
       {error === null ? <Choices choices={choices} disabled={done} theme={theme} onChoose={reply} /> : null}
@@ -191,24 +192,24 @@ export function useSnapshot(client: PluginClientContext, agentId: string, rowId:
 const DESKTOP = typeof (globalThis as { paseoDesktop?: unknown }).paseoDesktop === "object";
 const HOSTNAME = (globalThis as { location?: { hostname?: string } }).location?.hostname ?? "";
 
-/** The card's address in the default browser once `wanted`, and only when this app runs on the daemon's computer. */
-function useBrowserUrl(client: PluginClientContext, agentId: string, rowId: string, mime: string, wanted: boolean): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+/** Once `wanted`: whether this app runs on the daemon's computer and the card has a snapshot to show there. */
+function useOnDaemonComputer(client: PluginClientContext, agentId: string, rowId: string, mime: string, wanted: boolean): boolean {
+  const [local, setLocal] = useState(false);
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    setUrl(null);
+    setLocal(false);
     client
       .rpc(linkRpc, { agentId, rowId, mime })
       .then(async (link) => {
-        if ((await reachable(link.probe, link.id)) && current) setUrl(link.url);
+        if ((await reachable(link.probe, link.id)) && current) setLocal(true);
       })
       .catch((reason: unknown) => console.error("show-in-chat: link failed", reason));
     return () => {
       current = false;
     };
   }, [wanted, agentId, rowId, mime]);
-  return url;
+  return local;
 }
 
 // At most the card's width and never larger than the picture itself, keeping its aspect ratio. A size that cannot be

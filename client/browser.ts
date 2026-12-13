@@ -1,6 +1,7 @@
 const fetchText = (url: string): Promise<string> => fetch(url).then((response) => (response.ok ? response.text() : ""));
 
-// One probe per address while the app is open; a failed one stays failed, like an app on another device.
+// One answered probe per address while the app is open; a failed one is tried again by the next card, as a probe sent
+// while the listener starts can lose that race.
 const probes = new Map<string, Promise<string>>();
 
 /** Whether this app reaches the daemon's listener: only an app on the daemon's computer gets its id back. */
@@ -9,6 +10,7 @@ export async function reachable(probe: string, id: string, get: (url: string) =>
   if (!answer) {
     answer = get(probe).catch(() => "");
     probes.set(probe, answer);
+    void answer.then((text) => text || probes.delete(probe));
   }
   return (await answer) === id;
 }

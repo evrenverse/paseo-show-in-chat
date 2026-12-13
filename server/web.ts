@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { SHOWN_MIMES } from "./files.ts";
-import { validId, type SnapshotStore } from "./store.ts";
+import type { SnapshotStore } from "./store.ts";
 
 // The card's rules, as Paseo 0.21.1's HtmlFrame sets them: a page in the browser loads nothing it could not in the card.
 export const CSP =
@@ -36,7 +36,7 @@ export class SnapshotWeb {
   }
 
   async link(agentId: string, rowId: string, mime: string): Promise<{ url: string; probe: string; id: string }> {
-    if (!validId(agentId) || !validId(rowId) || !SHOWN_MIMES.has(mime)) throw new Error("show-in-chat: no such card");
+    if (!SHOWN_MIMES.has(mime) || !(await this.store.exists(agentId, rowId))) throw new Error("show-in-chat: no such card");
     const { origin } = await this.listen();
     const key = `${agentId}/${rowId}`;
     let token = this.tokens.get(key);
@@ -82,6 +82,12 @@ export class SnapshotWeb {
 
   private async serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const name = request.url?.slice(1) ?? "";
+    // A page on a rebound DNS name reaches this listener under its own name; only the addresses handed out count.
+    if (request.headers.host !== `127.0.0.1:${request.socket.localPort}`) {
+      response.writeHead(404, HEADERS);
+      response.end();
+      return;
+    }
     if (request.method === "GET" && name === "probe") {
       response.writeHead(200, { ...HEADERS, "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" });
       response.end(this.id);

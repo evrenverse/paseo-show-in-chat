@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SnapshotStore } from "../server/store.ts";
-import type { Server } from "node:http";
+import { get, type Server } from "node:http";
 import { CSP, IMAGE_CSP, SnapshotWeb } from "../server/web.ts";
 
 const PNG = Buffer.from("89504e470d0a1a0a", "hex");
@@ -13,6 +13,8 @@ async function setup(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "show-web-"));
   const store = new SnapshotStore(root);
   const web = new SnapshotWeb(store);
+  await store.write("a1", "r1", "<p>r1</p>");
+  await store.write("a1", "r2", "<p>r2</p>");
   t.after(async () => {
     await web.close();
     await rm(root, { recursive: true, force: true });
@@ -68,13 +70,35 @@ test("the same card gets the same address", async (t) => {
 });
 
 test("unknown, wrong and missing addresses get 404", async (t) => {
-  const { web } = await setup(t);
-  const { url } = await web.link("a1", "missing", "text/html");
+  const { store, web } = await setup(t);
+  const { url } = await web.link("a1", "r1", "text/html");
   const origin = new URL(url).origin;
+  assert.equal((await fetch(url, { method: "POST" })).status, 404);
+  await store.prune(-1, Date.now());
   assert.equal((await fetch(url)).status, 404);
   assert.equal((await fetch(`${origin}/${"0".repeat(32)}`)).status, 404);
   assert.equal((await fetch(`${origin}/probe/x`)).status, 404);
-  assert.equal((await fetch(url, { method: "POST" })).status, 404);
+});
+
+test("link refuses a card without a snapshot", async (t) => {
+  const { web } = await setup(t);
+  await assert.rejects(web.link("a1", "missing", "text/html"));
+});
+
+// A rebound DNS name reaches the listener with its own name as the host.
+test("a request for another host gets 404", async (t) => {
+  const { web } = await setup(t);
+  const { url, probe } = await web.link("a1", "r1", "text/html");
+  const status = (address: string) =>
+    new Promise<number>((resolve, reject) => {
+      get(address, { headers: { host: "evil.example" } }, (response) => {
+        response.resume();
+        resolve(response.statusCode!);
+      }).on("error", reject);
+    });
+  assert.equal(await status(probe), 404);
+  assert.equal(await status(url), 404);
+  assert.equal((await fetch(probe)).status, 200);
 });
 
 test("link refuses bad ids and other types", async (t) => {

@@ -84,8 +84,9 @@ without network it does: its pages can send out what it read.
 a secret per card. Only the desktop app and a web app opened at `localhost` or `127.0.0.1` look for that listener, and
 they show the button only when it answers with the daemon's id, so not on a phone or another computer. A page gets
 the frame's Content Security Policy, an image one without scripts, but the page runs outside Paseo's frame: its links
-and navigation work as on any page, and `paseo.reply()` does nothing there. The addresses stop working when the
-daemon restarts.
+and navigation work as on any page, and `paseo.reply()` does nothing there. The listener answers only requests for
+`127.0.0.1`. A page already open in the browser stops working when the daemon restarts; the button then fetches a new
+address.
 
 ## Development
 

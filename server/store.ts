@@ -35,6 +35,11 @@ export class SnapshotStore {
     return readFile(this.file(agentId, rowId, ".snap"), "utf8").catch(ifMissing(null));
   }
 
+  async exists(agentId: string, rowId: string): Promise<boolean> {
+    if (!validId(agentId) || !validId(rowId)) return false;
+    return Boolean(await stat(this.file(agentId, rowId, ".snap")).catch(ifMissing(null)));
+  }
+
   async read(agentId: string, rowId: string, offset: number): Promise<{ chunk: string; total: number } | null> {
     if (!Number.isSafeInteger(offset) || offset < 0) return null;
     // shortcut: read loads the whole file per chunk; keep the text in memory per row if 20 MB files feel slow.

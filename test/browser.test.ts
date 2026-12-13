@@ -35,3 +35,15 @@ test("only the desktop app and a web app opened on this computer probe", () => {
   assert.equal(mayProbe("ios", false, ""), false);
   assert.equal(mayProbe("android", false, ""), false);
 });
+
+test("a failed probe is tried again", async () => {
+  let calls = 0;
+  const get = async (): Promise<string> => {
+    calls++;
+    if (calls === 1) throw new TypeError("fetch failed");
+    return "abc";
+  };
+  assert.equal(await reachable("http://127.0.0.1:4/probe", "abc", get), false);
+  assert.equal(await reachable("http://127.0.0.1:4/probe", "abc", get), true);
+  assert.equal(calls, 2);
+});
