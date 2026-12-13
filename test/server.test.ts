@@ -28,10 +28,11 @@ async function setup(t: TestContext) {
   const error = t.mock.method(console, "error", () => {});
   const hooks = new Map<string, Handler>();
   const handlers = new Map<string, Handler>();
-  contribute({
+  const stop = contribute({
     addHook: (name: string, handler: Handler) => hooks.set(name, handler),
     handle: (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler),
   } as unknown as PluginServerContext);
+  t.after(stop);
 
   const cwd = await mkdtemp(path.join(tmpdir(), "show-cwd-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -53,9 +54,10 @@ async function setup(t: TestContext) {
   const rpc = (name: string, input: object) => handlers.get(name)!(input, { paseo }) as Promise<unknown>;
   const read = (rowId: string) => rpc("show-in-chat.read", { agentId: "a1", rowId, offset: 0 });
   const reply = (rowId: string, text: string) => rpc("show-in-chat.reply", { agentId: "a1", rowId, text });
+  const link = (rowId: string, mime: string) => rpc("show-in-chat.link", { agentId: "a1", rowId, mime }) as Promise<{ url: string }>;
   const rows = () => append.mock.calls.map((call) => call.arguments[0]);
   const file = (name: string, content: string | Buffer) => writeFile(path.join(cwd, name), content);
-  return { cwd, agent, hook, turn, read, reply, rows, file, refetch, send, ref, error };
+  return { cwd, agent, hook, turn, read, reply, link, rows, file, refetch, send, ref, error };
 }
 
 test("open.before appends the instruction, not for background agents nor history opens", async (t) => {
@@ -278,4 +280,13 @@ test("the plugin start prunes snapshots older than 30 days", async (t) => {
   await setup(t);
   for (let i = 0; i < 100 && (await exists(old)); i++) await sleep(10);
   assert.equal(await exists(old), false);
+});
+
+test("a card's link serves its page", async (t) => {
+  const { turn, link, rows, file } = await setup(t);
+  const page = "<!doctype html><p>Draft</p>";
+  await file("page.html", page);
+  await turn("<!-- show: page.html -->");
+  const { url } = await link(rows()[0]!.id, "text/html");
+  assert.equal(await (await fetch(url)).text(), page);
 });

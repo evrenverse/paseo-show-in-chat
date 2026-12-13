@@ -7,7 +7,8 @@ import { allowedRoots, kindOf, mimeOf, resolveAllowed, worktreeRoots, type FileK
 import { inlineImages } from "./server/inline.ts";
 import { INSTRUCTION, parseShowLines, turnText, type ShowLine } from "./server/lines.ts";
 import { SnapshotStore } from "./server/store.ts";
-import { CARD_KIND, CARD_VERSION, MAX_BYTES, readRpc, replyRpc, type CardData } from "./shared/contracts.ts";
+import { SnapshotWeb } from "./server/web.ts";
+import { CARD_KIND, CARD_VERSION, MAX_BYTES, linkRpc, readRpc, replyRpc, type CardData } from "./shared/contracts.ts";
 
 // A hook never throws, so an agent always opens and runs as without the plugin.
 async function guard<T>(hook: string, body: () => T | Promise<T>): Promise<T | undefined> {
@@ -59,6 +60,7 @@ export default function contribute(server: PluginServerContext): () => void {
   const home = process.env.PASEO_HOME?.trim() || path.join(homedir(), ".paseo");
   const store = new SnapshotStore(path.join(home, "plugin-data", "show-in-chat"));
   void store.prune(30 * 24 * 3600 * 1000, Date.now()).catch((error: unknown) => console.error("prune failed", error));
+  const web = new SnapshotWeb(store);
 
   server.addHook("agent.open.before", (payload) =>
     guard("agent.open.before", () => {
@@ -121,5 +123,7 @@ export default function contribute(server: PluginServerContext): () => void {
     }
   });
 
-  return () => {};
+  server.handle(linkRpc, ({ agentId, rowId, mime }) => web.link(agentId, rowId, mime));
+
+  return () => void web.close();
 }

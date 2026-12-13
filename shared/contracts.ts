@@ -36,3 +36,10 @@ export const replyRpc = defineRpc({
   input: z.object({ agentId: z.string(), rowId: z.string(), text: z.string().min(1).max(500) }),
   output: z.object({ status: z.enum(["sent", "answered", "failed"]) }),
 });
+
+// The card's address in the browser on the daemon's computer, the probe that tells a card it runs there, and its id.
+export const linkRpc = defineRpc({
+  name: "show-in-chat.link",
+  input: z.object({ agentId: z.string(), rowId: z.string(), mime: z.string() }),
+  output: z.object({ url: z.string(), probe: z.string(), id: z.string() }),
+});
