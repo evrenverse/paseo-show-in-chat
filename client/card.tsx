@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginClientContext, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { HtmlFrame, Modal, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Platform, Pressable, Text, View, type ViewStyle } from "react-native";
 import { linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
 import { mayProbe, reachable } from "./browser.ts";
 import { nextRequest, pageHtml, readReply } from "./frame.ts";
@@ -269,11 +269,14 @@ export function Frame(props: {
       </View>
     );
   }
-  // The scale does not shrink the frame's layout box, so the outer box clips it.
+  // A transform scales the frame's finished picture, which blurs its text; on web CSS zoom reaches the page instead, so
+  // it keeps its layout width and draws at its size on screen. A transform does not shrink the layout box, so the outer
+  // box clips it.
   const box = frameBox({ width, availableWidth: available, availableHeight });
+  const fit = Platform.OS === "web" ? ({ zoom: box.scale } as ViewStyle) : { transform: [{ scale: box.scale }], transformOrigin: "left top" };
   return (
     <View style={[styles.page, { height: box.boxHeight, overflow: "hidden" }]}>
-      <View style={{ width: box.frameWidth, height: box.frameHeight, transform: [{ scale: box.scale }], transformOrigin: "left top" }}>
+      <View style={[{ width: box.frameWidth, height: box.frameHeight }, fit]}>
         <HtmlFrame {...frame} height={box.frameHeight} />
       </View>
     </View>
