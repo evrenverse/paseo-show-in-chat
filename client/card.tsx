@@ -1,12 +1,13 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, type PluginClientContext, type PluginTimelineItemProps } from "@getpaseo/plugin/client";
-import { HtmlFrame, Modal, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
+import { HtmlFrame, Modal, ScrollView, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from "react-native";
 import { linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
 import { mayProbe, reachable } from "./browser.ts";
-import { nextRequest, pageHtml, readReply } from "./frame.ts";
+import { nextRequest, pageHtml, picturePage, readReply } from "./frame.ts";
 import { formatBytes, loadSnapshot } from "./load.ts";
+import { scaledPage } from "./scale.ts";
 import { frameBox } from "./view.ts";
 
 // A card without a width follows its page up to this height; a longer page scrolls inside the frame.
@@ -58,8 +59,8 @@ export function Card({ client, agentId, item, theme, layout }: CardProps) {
   if (error !== null) body = <Text style={[muted, styles.line]}>{REASONS[error]}</Text>;
   else if (failed || unreadable) body = <Text style={[muted, styles.line]}>The file could not be loaded.</Text>;
   else if (text === null || available === 0) body = <Text style={[muted, styles.line]}>Loading…</Text>;
-  else if (kind === "image") body = <CardImage uri={`data:${mime};base64,${text}`} available={available} onFail={() => setUnreadable(true)} />;
-  else body = <Frame html={text} anchor={anchor} width={width} available={available} availableHeight={null} onAsk={ask} onNote={setNote} />;
+  else if (isPicture(kind, mime)) body = <CardImage uri={`data:${mime};base64,${text}`} available={available} onFail={() => setUnreadable(true)} />;
+  else body = <Frame html={kind === "html" ? text : picturePage(mime, text)} anchor={anchor} width={width} available={available} availableHeight={null} onAsk={ask} onNote={setNote} />;
 
   return (
     <View style={[styles.card, { borderColor: theme.colors.border }]}>
@@ -212,23 +213,32 @@ function useOnDaemonComputer(client: PluginClientContext, agentId: string, rowId
   return local;
 }
 
-// At most the card's width and never larger than the picture itself, keeping its aspect ratio. A size that cannot be
-// read (an SVG in the native apps) fails the card's load instead of leaving its body empty.
+/** Whether React Native draws the file itself. It draws no SVG in the native apps: there one goes into a page. */
+export const isPicture = (kind: string, mime: string): boolean => kind === "image" && (mime !== "image/svg+xml" || Platform.OS === "web");
+
+// At most the card's width and never larger than the picture itself, keeping its aspect ratio. A picture that cannot
+// be read fails the card's load instead of leaving its body empty.
 function CardImage({ uri, available, onFail }: { uri: string; available: number; onFail(): void }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const fail = (reason: unknown) => {
+    console.error("show-in-chat: image size failed", reason);
+    onFail();
+  };
   useEffect(() => {
-    Image.getSize(
-      uri,
-      (width, height) => setSize({ width, height }),
-      (reason: unknown) => {
-        console.error("show-in-chat: image size failed", reason);
-        onFail();
-      },
-    );
+    // Android's getSize refuses data: addresses; there the loaded picture tells its size.
+    if (Platform.OS !== "android") Image.getSize(uri, (width, height) => setSize({ width, height }), fail);
   }, [uri]);
-  if (size === null) return null;
-  const width = Math.min(size.width, available);
-  return <Image source={{ uri }} style={{ width, height: (width * size.height) / size.width }} resizeMode="contain" />;
+  if (size === null && Platform.OS !== "android") return null;
+  const width = size === null ? available : Math.min(size.width, available);
+  return (
+    <Image
+      source={{ uri }}
+      style={{ width, height: size === null ? 1 : (width * size.height) / size.width }}
+      resizeMode="contain"
+      onLoad={({ nativeEvent }) => size ?? setSize(nativeEvent.source)}
+      onError={({ nativeEvent }) => fail(nativeEvent.error)}
+    />
+  );
 }
 
 /** The page's frame; `availableHeight: null` sizes it as a card, a number fills a screen of that height. */
@@ -242,8 +252,13 @@ export function Frame(props: {
   onNote(note: string): void;
 }) {
   const { html, anchor, width, available, availableHeight, onAsk, onNote } = props;
+  const fills = availableHeight !== null;
+  const inside = Platform.OS === "android" && (fills || width !== null);
   // One string per page: a new one each render would have Paseo's frame compare megabytes.
-  const page = useMemo(() => pageHtml(html, anchor), [html, anchor]);
+  const page = useMemo(() => {
+    const own = pageHtml(html, anchor);
+    return inside ? scaledPage(own, width, fills) : own;
+  }, [html, anchor, inside, width, fills]);
   const frame = {
     html: page,
     // A page can post anything; only its reply request counts, and the owner still confirms that.
@@ -257,22 +272,41 @@ export function Frame(props: {
     },
   };
 
-  // Without a width Paseo's frame sizes itself: a card follows its page, a screen is filled.
+  if (fills && inside) {
+    // One finger moves a zoomed page sideways. Paseo opens its sidebar on such a swipe unless it begins on a horizontal
+    // scroller; this one has nothing to scroll itself.
+    return (
+      <ScrollView horizontal scrollEnabled={false} style={[styles.page, styles.fill]} contentContainerStyle={{ width: available, height: availableHeight }}>
+        <HtmlFrame {...frame} fill />
+      </ScrollView>
+    );
+  }
+  if (fills && width === null) {
+    return (
+      <View style={[styles.page, styles.fill]}>
+        <HtmlFrame {...frame} fill />
+      </View>
+    );
+  }
+  // Without a width Paseo's frame follows its page.
   if (width === null) {
-    return availableHeight === null ? (
+    return (
       <View style={styles.page}>
         <HtmlFrame {...frame} autoHeight={CARD_HEIGHT} height={300} />
       </View>
-    ) : (
-      <View style={[styles.page, styles.fill]}>
-        <HtmlFrame {...frame} fill />
+    );
+  }
+  const box = frameBox({ width, availableWidth: available, availableHeight });
+  if (inside) {
+    return (
+      <View style={styles.page}>
+        <HtmlFrame {...frame} height={box.boxHeight} />
       </View>
     );
   }
   // A transform scales the frame's finished picture, which blurs its text; on web CSS zoom reaches the page instead, so
   // it keeps its layout width and draws at its size on screen. A transform does not shrink the layout box, so the outer
   // box clips it.
-  const box = frameBox({ width, availableWidth: available, availableHeight });
   const fit = Platform.OS === "web" ? ({ zoom: box.scale } as ViewStyle) : { transform: [{ scale: box.scale }], transformOrigin: "left top" };
   return (
     <View style={[styles.page, { height: box.boxHeight, overflow: "hidden" }]}>

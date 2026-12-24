@@ -67,3 +67,7 @@ export function pageHtml(html: string, anchor?: string | null): string {
   const page = html.charCodeAt(0) === 0xfeff ? html.slice(1) : html;
   return `<script>${SCRIPT}${fragment}</script>${page}`;
 }
+
+/** A page that shows a picture, given as base64, at most as wide as the frame. */
+export const picturePage = (mime: string, base64: string): string =>
+  `<body style="margin:0"><img alt="" style="display:block;max-width:100%;margin:auto" src="data:${mime};base64,${base64}">`;

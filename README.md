@@ -27,16 +27,17 @@ paseo plugin remove show-in-chat
 
 ## How agents use it
 
-The plugin appends an instruction of about 1,500 characters to each agent's system prompt. The agent then writes a line such as:
+The plugin appends an instruction of about 1,700 characters to each agent's system prompt. The agent then writes a line such as:
 
 ```html
-<!-- show: docs/draft.html#pricing "Checkout draft" width=1280 choices="Take A|Take B" -->
+<!-- show: /home/you/shop/docs/draft.html#pricing "Checkout draft" width=1280 choices="Take A|Take B" -->
 ```
 
-- **path**: relative to the agent's working folder or absolute, without spaces. An optional `#anchor` opens the page
-  there.
+- **path**: absolute, without spaces. A relative path is looked up in the folder the chat started in, then in the other
+  worktrees of its repository, where it counts if exactly one has the file. An optional `#anchor` opens the page there.
 - **title**: optional, defaults to the file name.
-- **width**: HTML only. The page is laid out at that width and scaled down to fit the card.
+- **width**: HTML only. The page is laid out at that width and scaled down to fit the card. Without it the card grows
+  with its page, so a page that fills the window (`height: 100vh`) needs one.
 - **choices**: up to 6 buttons under the card. The clicked text goes to the agent as the user's answer.
 
 A page's own buttons can call `paseo.reply("text")`; the user confirms it in a dialog. Each card sends at most one
@@ -47,13 +48,16 @@ path with a space as "File not found") instead of nothing.
 ## What can be shown
 
 - HTML pages (`.html`, `.htm`) and `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.svg` images, up to 20 MB. A
-  larger file is not read. SVG images do not show in the native apps.
+  larger file is not read.
 - Files in the agent's working folder, in a worktree that git confirms as one of the same repository, or in the
   Claude Code scratch folder `/tmp/claude-<uid>`, which all Claude Code sessions of the user share. Anything else
   is refused.
 - Images a page references by relative path in a `src` or `href` value, or in a quoted script string starting with
   `./` or `../`, are inlined and count toward the 20 MB. CSS `url()`, `srcset`, `poster` and paths with a query or
   `%20` are not. Pages get no network: inline CSS and scripts, no web fonts or CDN scripts.
+- On Android, two fingers zoom in **Show full size**, up to 4x or to the page's own size if that is more, and one finger
+  scrolls the zoomed page. Paseo's frame turns the WebView's own pinch zoom off there. The first tap on a card that is
+  only partly in view also makes the chat scroll to it; the tap still counts.
 - A card shows a snapshot taken when the turn ends, so changing the file later leaves older cards as they were.
   Snapshots live in `~/.paseo/plugin-data/show-in-chat`. Those older than 30 days are removed when the plugin
   starts; their cards then say the file could not be loaded.
