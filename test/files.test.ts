@@ -24,6 +24,18 @@ test("a relative path resolves against cwd; a missing root is skipped, a symlink
   assert.deepEqual(await resolveAllowed("a.html", cwd, [path.join(tmp, "gone"), cwd]), ok);
   assert.deepEqual(await resolveAllowed("a.html", path.join(tmp, "link"), [path.join(tmp, "link")]), ok);
 });
+test("a relative path missing in cwd is looked up in the other roots, and counts if exactly one has it", async () => {
+  const [one, two] = [path.join(tmp, "one"), path.join(tmp, "two")];
+  for (const file of ["one/docs/only.html", "one/docs/both.html", "two/docs/both.html"]) {
+    await mkdir(path.join(tmp, path.dirname(file)), { recursive: true });
+    await writeFile(path.join(tmp, file), "x");
+  }
+  const roots = [cwd, path.join(tmp, "gone"), one, two];
+  assert.deepEqual(await resolveAllowed("docs/only.html", cwd, roots), { ok: true, real: path.join(one, "docs/only.html"), kind: "html", size: 1 });
+  // Two worktrees with the same file: a guess could show the wrong one.
+  assert.deepEqual(await resolveAllowed("docs/both.html", cwd, roots), { ok: false, error: "not-found" });
+  assert.deepEqual(await resolveAllowed("../outside/id_ed25519.png", one, roots), { ok: false, error: "not-allowed" });
+});
 test("a missing file is not-found", async () =>
   assert.deepEqual(await resolveAllowed("nope.html", cwd, [cwd]), { ok: false, error: "not-found" }));
 test(".env, .txt and a directory named like a page are wrong-type", async () => {

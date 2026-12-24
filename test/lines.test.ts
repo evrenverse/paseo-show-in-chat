@@ -61,7 +61,7 @@ test("a path may end in an anchor, kept only when it is letters, digits, - and _
 });
 test("the instruction names the line and forbids mentioning it", () => {
   assert.ok(INSTRUCTION.includes('<!-- show: <path> "<title>" width=<px> choices="<a>|<b>" -->'));
-  for (const part of ["scratchpad", "worktree", "screenshot", "choices", "subagent", "paseo.reply", "network", "Never mention", "#<anchor>"])
+  for (const part of ["scratchpad", "worktree", "screenshot", "choices", "subagent", "paseo.reply", "network", "Never mention", "#<anchor>", "100vh"])
     assert.ok(INSTRUCTION.includes(part), part);
   assert.ok(!/last line/i.test(INSTRUCTION));
 });

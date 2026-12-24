@@ -63,13 +63,19 @@ export async function worktreeRoots(cwd: string): Promise<string[]> {
 export const insideRoots = (real: string, roots: readonly string[]): boolean =>
   roots.some((root) => real === root || real.startsWith(root + path.sep));
 
+// cwd is where the chat started; the agent may work in another worktree by now and name a path from there. Only a file
+// that exactly one root has counts: with more, a guess could show the wrong version.
+async function locate(file: string, cwd: string, roots: readonly string[]): Promise<string | null> {
+  const from = (dir: string) => realpath(path.resolve(dir, file)).catch(() => null);
+  const own = await from(cwd);
+  if (own !== null) return own;
+  const found = new Set((await Promise.all(roots.map(from))).filter((real) => real !== null));
+  return found.size === 1 ? [...found][0]! : null;
+}
+
 export async function resolveAllowed(file: string, cwd: string, roots: readonly string[]): Promise<Resolved> {
-  let real: string;
-  try {
-    real = await realpath(path.resolve(cwd, file));
-  } catch {
-    return { ok: false, error: "not-found" };
-  }
+  const real = await locate(file, cwd, roots);
+  if (real === null) return { ok: false, error: "not-found" };
   const kind = kindOf(real);
   if (!kind) return { ok: false, error: "wrong-type" };
   const realRoots = (await Promise.all(roots.map((root) => realpath(root).catch(() => null)))).filter((root) => root !== null);
