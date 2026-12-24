@@ -27,6 +27,21 @@ test("a failed read rejects and is not kept", async () => {
   assert.equal(calls, 2);
 });
 
+test("a lost connection waits and goes on where it stopped", async () => {
+  const text = "abcdefgh";
+  const offsets: number[] = [];
+  let lost = 2;
+  const read = async ({ offset }: { offset: number }) => {
+    offsets.push(offset);
+    if (offset === 3 && lost-- > 0) throw Object.assign(new Error("Transport closed (code 1006)"), { name: "DaemonConnectionError" });
+    return { chunk: text.slice(offset, offset + 3), total: text.length };
+  };
+  let waits = 0;
+  assert.equal(await loadSnapshot(read, "a1", "lost", async () => void waits++), text);
+  assert.deepEqual(offsets, [0, 3, 3, 3, 6]);
+  assert.equal(waits, 2);
+});
+
 test("a snapshot that stops short rejects instead of reading forever", async () => {
   await assert.rejects(loadSnapshot(async () => ({ chunk: "", total: 5 }), "a1", "short"));
 });
