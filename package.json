@@ -1,7 +1,7 @@
 {
   "name": "show-in-chat",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A Paseo plugin: agents show workspace files as cards in the chat.",
   "license": "MIT",
   "type": "module",
