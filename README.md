@@ -1,9 +1,24 @@
 # Show in chat for Paseo
 
-An agent of [Paseo](https://paseo.sh) shows a file from its workspace as a card under its message by writing one
-hidden line. HTML pages run their scripts in a sandboxed frame, images show as images, a PDF shows its pages, and
-**Show full size** opens the file on its own screen. On the computer that runs Paseo's daemon, **Show in default browser** opens it in the
-system's browser. Only the line enters the agent's context, never the file.
+Your [Paseo](https://paseo.sh) agent shows you the page, the PDF or the picture it made, right under its message, on
+your phone too. Showing a file costs the agent one hidden line; the file is not read into its context for that.
+
+<p>
+  <img src="docs/images/page.png" width="32%" alt="An HTML draft as a card in the chat, with the two answer buttons Take A and Take B under it">
+  <img src="docs/images/pdf.png" width="32%" alt="A PDF as a card that shows its pages one below the other">
+  <img src="docs/images/answer.png" width="32%" alt="A button inside a shown page sends an answer to the agent, after you confirm it in a dialog">
+</p>
+
+The pictures show invented files in a simplified Paseo window.
+
+- **Pages that work:** HTML runs its scripts in a sandboxed frame, scaled down to the card if it was made for a wide
+  screen.
+- **PDFs and images:** a PDF shows its pages, an image shows as itself.
+- **Answer with a click:** up to six buttons under the card, or the page's own, send your choice to the agent.
+- **Show full size** opens the file on its own screen. On the computer that runs Paseo's daemon, **Show in default
+  browser** opens it in the system's browser.
+- **It stays as it was:** for 30 days a card shows the file as it was when the turn ended, even if the agent changes it
+  later.
 
 ## Install
 
@@ -11,62 +26,96 @@ system's browser. Only the line enters the agent's context, never the file.
 paseo plugin add git:evrenverse/paseo-show-in-chat
 ```
 
-You need a Paseo daemon 0.20.0 or newer. The plugin runs on the daemon, and every app connected to that daemon shows
-the cards. PDFs also need [Poppler](https://poppler.freedesktop.org) on the daemon's computer (`pdftoppm` and `pdfinfo`,
-the package `poppler-utils` on Debian and Ubuntu, `poppler` in Homebrew).
+You need:
 
-To stay on a release instead of `main`, add its tag, for example `--ref v0.1.0`. The
-[releases](https://github.com/evrenverse/paseo-show-in-chat/releases) list every version.
+- a Paseo daemon 0.20.0 or newer with plugins switched on; Paseo ships with them off:
+
+  ```sh
+  paseo daemon config set pluginsEnabled true
+  ```
+
+- for PDFs, [Poppler](https://poppler.freedesktop.org) on the daemon's computer (`pdftoppm` and `pdfinfo`, the package
+  `poppler-utils` on Debian and Ubuntu, `poppler` in Homebrew).
+
+The plugin runs on the daemon, and every app connected to that daemon shows the cards.
+
+To install a release instead of `main`, add its tag, for example `--ref v0.4.1`. The
+[releases](https://github.com/evrenverse/paseo-show-in-chat/releases) list every version. A plain `update` offers `main`
+again, so name the release there too.
 
 ## Update and remove
 
 ```sh
-paseo plugin update show-in-chat                # review and apply an update
-paseo plugin update show-in-chat --ref v0.1.0   # switch to a release
+paseo plugin update show-in-chat                # review and apply what is on main
+paseo plugin update show-in-chat --ref v0.4.1   # switch to a release
 paseo plugin remove show-in-chat
 ```
 
-## How agents use it
+## Use
 
-The plugin appends an instruction of about 1,850 characters to each agent's system prompt. The agent then writes a line such as:
+Ask for something to look at: "show me two drafts", "show me the PDF". The agent knows how; it writes a line such as
 
 ```html
 <!-- show: /home/you/shop/docs/draft.html#pricing "Checkout draft" width=1280 choices="Take A|Take B" -->
 ```
 
-- **path**: absolute, without spaces. A relative path is looked up in the folder the chat started in, then in the other
-  worktrees of its repository, where it counts if exactly one has the file. An optional `#anchor` opens the page there.
-- **title**: optional, defaults to the file name.
-- **width**: HTML pages only. The page is laid out at that width and scaled down to fit the card. Without it the card grows
-  with its page, so a page that fills the window (`height: 100vh`) needs one.
-- **choices**: up to 6 buttons under the card. The clicked text goes to the agent as the user's answer.
+| Part | Meaning |
+| --- | --- |
+| path | absolute, without spaces. A relative path is looked up in the folder the chat started in, then in the other worktrees of its repository, where it counts if exactly one has the file. An optional `#anchor` opens the page there |
+| title | optional, defaults to the file name |
+| `width` | HTML pages only. The page is laid out at that width and scaled down to fit the card. Without it the card grows with its page up to 900 px and then scrolls, so a page that fills the window (`height: 100vh`) needs one |
+| `choices` | up to 6 buttons under the card. The clicked text goes to the agent at once, as your answer |
 
-A page's own buttons can call `paseo.reply("text")`; the user confirms it in a dialog. Each card sends at most one
-answer. Up to 4 lines per turn make cards, and a line inside a code block or code span makes none. A line with a
-token the plugin does not know still makes a card from what it understands, so a mistake shows up as a card (a
-path with a space as "File not found") instead of nothing. After a turn with such a card the agent gets one message
-with the path and the reason, so it can write the line again. The turn that follows triggers no second one.
+- A page's own buttons can call `paseo.reply("text")`; you confirm it in a dialog. Each card sends at most one answer.
+- The cards appear when the turn ends; a stopped or failed turn makes none. Up to 4 lines per turn make cards, and a
+  line inside a code block or code span makes none.
+- A mistake shows up as a card instead of nothing: a line with a token the plugin does not know still makes a card from
+  what it understands, and a path with a space gives "File not found". After a turn with a card that could not show its
+  file the agent gets one message with the path and the reason, so it can write the line again. The turn that follows
+  triggers no second one.
 
-## What can be shown
+### What can be shown
 
 - HTML pages (`.html`, `.htm`), PDFs (`.pdf`) and `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.svg` images, up to
   20 MB. A larger file is not read.
-- A PDF is turned into pictures of its pages, so its text cannot be selected or searched. The card shows the first 30
-  pages, or fewer when these pass 20 MB or take longer than 20 seconds, and then ends with a line such as "30 of 221
-  pages". Pages are drawn at 130 dpi, large formats with 4,000 pixels on the longer edge; on a wide screen a click
-  enlarges them. An `#anchor` and a `width` are ignored. A PDF with a password is not shown.
 - Files in the agent's working folder, in a worktree that git confirms as one of the same repository, or in the
   Claude Code scratch folder `/tmp/claude-<uid>`, which all Claude Code sessions of the user share. Anything else
   is refused.
 - Images a page references by relative path in a `src` or `href` value, or anywhere in quotes starting with `./` or
-  `../` (a script string, a CSS `url("./a.png")`), are inlined and count toward the 20 MB. Other CSS `url()`s, a
-  `srcset` with sizes and paths with a query or `%20` are not. Pages get no network: inline CSS and scripts, no web fonts or CDN scripts.
+  `../` (a script string, a CSS `url("./a.png")`), are inlined and count toward the 20 MB.
+
+## Limits
+
+- Pages load nothing from the network: inline CSS and scripts, no web fonts or CDN scripts. What a hostile page can
+  still send out is under [Security](#security).
+- Images in other CSS `url()`s, in a `srcset` with sizes and at paths with a query or `%20` are not inlined.
+- A PDF is turned into pictures of its pages, so its text cannot be selected or searched. The card shows the first 30
+  pages, or fewer when these pass 20 MB or take longer than 20 seconds, and then ends with a line such as "30 of 221
+  pages". Pages are drawn at 130 dpi, large formats with 4,000 pixels on the longer edge; on a wide screen a click
+  enlarges them. An `#anchor` and a `width` are ignored. A PDF with a password is not shown.
+- Providers that ignore appended system prompts never get the instruction, so their agents show no cards.
+- Cards older than 30 days lose their file and say that it could not be loaded.
 - On Android, two fingers zoom in **Show full size**, up to 4x or to the page's own size if that is more, and one finger
   scrolls the zoomed page. Paseo's frame turns the WebView's own pinch zoom off there. The first tap on a card that is
   only partly in view also makes the chat scroll to it; the tap still counts.
-- A card shows a snapshot taken when the turn ends, so changing the file later leaves older cards as they were.
-  Snapshots live in `~/.paseo/plugin-data/show-in-chat`. Those older than 30 days are removed when the plugin
-  starts; their cards then say the file could not be loaded.
+
+## What it does on your machine
+
+Paseo runs plugins unsandboxed, so here is everything this one touches:
+
+- It appends an instruction of about 1,850 characters (roughly 450 tokens) to the system prompt of every agent that is
+  not a background agent (`INSTRUCTION` in `server/lines.ts`). Installing, removing or updating the plugin changes it.
+  Paseo then reopens each idle session right before its next message, which restarts the provider session and misses
+  the prompt cache once.
+- When a turn completes, it reads that turn's messages to find the lines, and then the files they name and the images a
+  page references, if they lie in the allowed folders. It asks `git` for the worktrees of the agent's repository, and
+  runs `pdfinfo` and `pdftoppm` for a PDF; its page pictures go through a temporary folder that is deleted right after.
+- It stores a snapshot of each shown file in `$PASEO_HOME/plugin-data/show-in-chat/` (default `~/.paseo`). Those older
+  than 30 days are removed when the plugin starts. Removing the plugin leaves that folder in place; delete it by hand if
+  you want the snapshots gone.
+- It sends an agent your answer when you click one, and one message of its own when a card could not show its file.
+- It opens a listener on `127.0.0.1` for **Show in default browser**, see [Security](#security).
+- It makes no network requests. What a shown page can do is under [Security](#security).
 
 ## Security
 
@@ -102,16 +151,17 @@ address.
 
 ## Development
 
-Needs Node 22.18 or newer, which runs the TypeScript tests directly.
-
 ```sh
-npm install
+npm ci
 npm test
 npm run typecheck
 paseo plugin install "$PWD"       # load this checkout
 paseo plugin reload show-in-chat  # pick up changes
 ```
 
+Tests run TypeScript directly with `node --test`, so they need Node 22.18 or newer. The PDF tests are skipped where
+Poppler is missing.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). This plugin is not affiliated with Paseo.
