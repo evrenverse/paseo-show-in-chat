@@ -86,7 +86,10 @@ export default function contribute(server: PluginServerContext): () => void {
       if (agent.background || outcome.kind !== "completed" || turnId === null) return;
       const handle = paseo.agents.ref(agent.id);
       const { timeline } = handle;
-      const { entries } = await timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      const read = (limit: number) => timeline.refetch({ direction: "tail", limit, wholeTurns: true });
+      let { entries } = await read(1);
+      // A waiting message can start the next turn before this read; the ended turn then lies just before it.
+      if (!entries.some((entry) => entry.turnId === turnId)) ({ entries } = await read(20));
       const lines = parseShowLines(turnText(entries, turnId));
       if (!lines.length) return;
       const roots = [...new Set([...allowedRoots(agent.cwd, userInfo().uid), ...(await worktreeRoots(agent.cwd))])];

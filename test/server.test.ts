@@ -292,6 +292,19 @@ test("no card for a failed turn, a background agent or a turn without show lines
   assert.deepEqual(rows(), []);
 });
 
+test("a turn that a newer one already follows still gets its card", async (t) => {
+  const { turn, rows, file, refetch } = await setup(t);
+  await file("page.html", "<p>x</p>");
+  const ended = { turnId: "t1", item: { type: "assistant_message", text: "<!-- show: page.html -->" } };
+  const newer = [
+    { turnId: "t2", item: { type: "user_message", text: "Next." } },
+    { turnId: "t2", item: { type: "assistant_message", text: "<!-- show: other.html -->" } },
+  ];
+  refetch.mock.mockImplementation(async (options) => ({ entries: (options as { limit: number }).limit === 1 ? newer : [ended, ...newer] }));
+  await turn("");
+  assert.deepEqual(rows().map((row) => row.data.path), ["page.html"]);
+});
+
 test("a hook logs its own failure and returns nothing", async (t) => {
   const { hook, turn, refetch, rows, error } = await setup(t);
   refetch.mock.mockImplementation(async () => {
