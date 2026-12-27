@@ -81,7 +81,9 @@ Paseo 0.21.1's web frame in Chrome 159, Firefox 159 and WebKit 27.2:
 - **WebRTC**, in every engine: STUN and TURN requests to any host or IP address. Removing `RTCPeerConnection` from the
   page does not help, as a child frame the page creates brings its own.
 - **Navigation**, on web: a page that loads another address sends that request before Paseo stops it and blanks the
-  frame; the card then says so. Chrome also looks up and connects to the host of a frame the page creates.
+  frame. The card loads the page again up to three times, as Paseo also blanks pages that were only slow, so the
+  request goes out up to four times; then the card says so. Chrome also looks up and connects to the host of a frame
+  the page creates.
 - **Link hints** in Firefox: `<link rel=preconnect>` looks up and connects to its host.
 
 The native apps were not tested. The allowed folders guard against mistakes, such as a path that leaves the workspace

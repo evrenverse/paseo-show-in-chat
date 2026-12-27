@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from "react-native";
 import { errorText, linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
 import { mayProbe, reachable } from "./browser.ts";
-import { nextRequest, pageHtml, picturePage, readReply } from "./frame.ts";
+import { nextLoad, nextRequest, pageHtml, picturePage, readReply } from "./frame.ts";
 import { formatBytes, loadSnapshot } from "./load.ts";
 import { scaledPage } from "./scale.ts";
 import { frameBox } from "./view.ts";
@@ -247,6 +247,8 @@ export function Frame(props: {
   const { html, anchor, width, available, availableHeight, onAsk, onNote } = props;
   const fills = availableHeight !== null;
   const inside = Platform.OS === "android" && (fills || width !== null);
+  // The frame's key: a new one mounts a fresh frame.
+  const [load, setLoad] = useState(0);
   // One string per page: a new one each render would have Paseo's frame compare megabytes.
   const page = useMemo(() => {
     const own = pageHtml(html, anchor);
@@ -260,7 +262,11 @@ export function Frame(props: {
       if (text !== null) onAsk(text);
     },
     onError: (event: HtmlFrameErrorEvent) => {
-      if (event.type === "navigation") onNote("The page tried to open another address and was stopped.");
+      if (event.type === "navigation") {
+        const next = nextLoad(load);
+        if (next === null) onNote("The page tried to open another address and was stopped.");
+        else setLoad(next);
+      }
       if (event.type === "load") onNote("The file could not be loaded.");
     },
   };
@@ -270,14 +276,14 @@ export function Frame(props: {
     // scroller; this one has nothing to scroll itself.
     return (
       <ScrollView horizontal scrollEnabled={false} style={[styles.page, styles.fill]} contentContainerStyle={{ width: available, height: availableHeight }}>
-        <HtmlFrame {...frame} fill />
+        <HtmlFrame key={load} {...frame} fill />
       </ScrollView>
     );
   }
   if (fills && width === null) {
     return (
       <View style={[styles.page, styles.fill]}>
-        <HtmlFrame {...frame} fill />
+        <HtmlFrame key={load} {...frame} fill />
       </View>
     );
   }
@@ -285,7 +291,7 @@ export function Frame(props: {
   if (width === null) {
     return (
       <View style={styles.page}>
-        <HtmlFrame {...frame} autoHeight={CARD_HEIGHT} height={300} />
+        <HtmlFrame key={load} {...frame} autoHeight={CARD_HEIGHT} height={300} />
       </View>
     );
   }
@@ -293,7 +299,7 @@ export function Frame(props: {
   if (inside) {
     return (
       <View style={styles.page}>
-        <HtmlFrame {...frame} height={box.boxHeight} />
+        <HtmlFrame key={load} {...frame} height={box.boxHeight} />
       </View>
     );
   }
@@ -304,7 +310,7 @@ export function Frame(props: {
   return (
     <View style={[styles.page, { height: box.boxHeight, overflow: "hidden" }]}>
       <View style={[{ width: box.frameWidth, height: box.frameHeight }, fit]}>
-        <HtmlFrame {...frame} height={box.frameHeight} />
+        <HtmlFrame key={load} {...frame} height={box.frameHeight} />
       </View>
     </View>
   );

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { nextRequest, pageHtml, readReply } from "../client/frame.ts";
+import { nextLoad, nextRequest, pageHtml, readReply } from "../client/frame.ts";
 
 // The script alone; a page's whole text must follow it unchanged.
 const PREFIX = pageHtml("");
@@ -115,4 +115,10 @@ test("the dialog keeps the request the owner is reading, and a card that replied
   assert.equal(nextRequest("A", false, "B"), "A");
   assert.equal(nextRequest(null, true, "A"), null);
   assert.equal(nextRequest(null, false, ""), null);
+});
+
+test("a blanked frame loads its page again three times, then stays blank", () => {
+  const loads = [0];
+  for (let next = nextLoad(0); next !== null; next = nextLoad(next)) loads.push(next);
+  assert.deepEqual(loads, [0, 1, 2, 3]);
 });

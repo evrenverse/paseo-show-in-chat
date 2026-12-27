@@ -58,6 +58,14 @@ export function nextRequest(open: string | null, replied: boolean, text: string)
   return replied || open !== null || !text ? open : text;
 }
 
+/**
+ * The load that follows load `n` (from 0) once Paseo's frame blanked it as a navigation, or null: it stays blank.
+ * Paseo takes a page for navigated away when its ready message comes over 50 ms after its load, as on a busy
+ * computer, and when the browser reloads the frame because its chat row moved. Neither can be told from a page that
+ * really left, so that one asks for its address on every load.
+ */
+export const nextLoad = (n: number): number | null => (n < 3 ? n + 1 : null);
+
 /** The page with the script in front of everything it runs, opened at `anchor` if valid. */
 export function pageHtml(html: string, anchor?: string | null): string {
   // A page routed by its hash reads it while loading, so the fragment is set before any of its scripts run.
