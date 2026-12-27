@@ -9,7 +9,7 @@ import { INSTRUCTION, parseShowLines, turnText, type ShowLine } from "./server/l
 import { PdfError, pdfPage } from "./server/pdf.ts";
 import { SnapshotStore } from "./server/store.ts";
 import { SnapshotWeb } from "./server/web.ts";
-import { CARD_KIND, CARD_VERSION, MAX_BYTES, linkRpc, readRpc, replyRpc, type CardData } from "./shared/contracts.ts";
+import { CARD_KIND, CARD_VERSION, MAX_BYTES, errorText, linkRpc, readRpc, replyRpc, type CardData } from "./shared/contracts.ts";
 
 // A hook never throws, so an agent always opens and runs as without the plugin.
 async function guard<T>(hook: string, body: () => T | Promise<T>): Promise<T | undefined> {
@@ -74,15 +74,23 @@ export default function contribute(server: PluginServerContext): () => void {
     }),
   );
 
+  // The agents that were told about a failed card and have ended no turn since.
+  const told = new Set<string>();
+  server.addHook("agent.archive.after", (payload) => guard("agent.archive.after", () => void told.delete(payload.agent.id)));
+
   server.addHook("agent.turn.after", (payload, { paseo }) =>
     guard("agent.turn.after", async () => {
       const { agent, turnId, outcome } = payload;
+      // The turn right after the message sends none, so a line that fails again starts no loop.
+      const justTold = told.delete(agent.id);
       if (agent.background || outcome.kind !== "completed" || turnId === null) return;
-      const timeline = paseo.agents.ref(agent.id).timeline;
+      const handle = paseo.agents.ref(agent.id);
+      const { timeline } = handle;
       const { entries } = await timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
       const lines = parseShowLines(turnText(entries, turnId));
       if (!lines.length) return;
       const roots = [...new Set([...allowedRoots(agent.cwd, userInfo().uid), ...(await worktreeRoots(agent.cwd))])];
+      const failures: string[] = [];
       for (const line of lines) {
         const rowId = randomUUID();
         // One failing line (a refused append) never costs the others their cards.
@@ -98,11 +106,24 @@ export default function contribute(server: PluginServerContext): () => void {
           // A card that shows no file offers no choice and opens at no anchor.
           const shown = data.error ? { ...data, choices: [], anchor: null } : data;
           await timeline.append({ type: "plugin", id: rowId, kind: CARD_KIND, version: CARD_VERSION, data: shown });
+          if (shown.error) failures.push(`${line.path}: ${errorText(shown)}`);
         } catch (error) {
           console.error(`card ${line.path} failed`, error);
         }
       }
       console.log(`turn ${agent.id} cards=${lines.length}`);
+      if (!failures.length || justTold) return;
+      // A message would wake an agent that was archived meanwhile.
+      const current = (await handle.refresh())?.agent;
+      if (!current || current.archivedAt) return;
+      told.add(agent.id);
+      // Queued: it never goes into a turn that has already begun.
+      await handle.send(
+        "This comes from the show-in-chat plugin, not from the user. The user's card shows this instead of the file:\n" +
+          `${failures.join("\n")}\n` +
+          "If the user should still see the file, fix the cause and write the line again. Otherwise just end your turn.",
+        { activeTurnBehavior: "queue" },
+      );
     }),
   );
 

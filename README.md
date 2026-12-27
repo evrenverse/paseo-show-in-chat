@@ -44,7 +44,8 @@ The plugin appends an instruction of about 1,700 characters to each agent's syst
 A page's own buttons can call `paseo.reply("text")`; the user confirms it in a dialog. Each card sends at most one
 answer. Up to 4 lines per turn make cards, and a line inside a code block or code span makes none. A line with a
 token the plugin does not know still makes a card from what it understands, so a mistake shows up as a card (a
-path with a space as "File not found") instead of nothing.
+path with a space as "File not found") instead of nothing. After a turn with such a card the agent gets one message
+with the path and the reason, so it can write the line again. The turn that follows triggers no second one.
 
 ## What can be shown
 

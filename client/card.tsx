@@ -3,7 +3,7 @@ import { openExternalUrl, type PluginClientContext, type PluginTimelineItemProps
 import { HtmlFrame, Modal, ScrollView, type HtmlFrameErrorEvent } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, Text, View, type ViewStyle } from "react-native";
-import { linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
+import { errorText, linkRpc, readRpc, replyRpc, type CardData } from "../shared/contracts.ts";
 import { mayProbe, reachable } from "./browser.ts";
 import { nextRequest, pageHtml, picturePage, readReply } from "./frame.ts";
 import { formatBytes, loadSnapshot } from "./load.ts";
@@ -13,19 +13,12 @@ import { frameBox } from "./view.ts";
 // A card without a width follows its page up to this height; a longer page scrolls inside the frame.
 const CARD_HEIGHT = { max: 900 } as const;
 
-const REASONS: Record<NonNullable<CardData["error"]>, string> = {
-  "not-found": "File not found.",
-  "not-allowed": "The file is outside the allowed folders.",
-  "wrong-type": "This file type is not shown.",
-  "too-large": "The file is too large or unreadable.",
-};
-
 const REPLY_NOTES = { answered: "Already answered.", failed: "Answer not sent." } as const;
 
 type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientContext };
 
 export function Card({ client, agentId, item, theme, layout }: CardProps) {
-  const { rowId, title, path, kind, mime, width, bytes, error, reason, choices, anchor } = item.data;
+  const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
   const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
   const local = useOnDaemonComputer(client, agentId, rowId, mime, error === null && mayProbe(layout.platform, DESKTOP, HOSTNAME));
   const [available, setAvailable] = useState(0);
@@ -56,7 +49,7 @@ export function Card({ client, agentId, item, theme, layout }: CardProps) {
     });
 
   let body;
-  if (error !== null) body = <Text style={[muted, styles.line]}>{reason ?? REASONS[error]}</Text>;
+  if (error !== null) body = <Text style={[muted, styles.line]}>{errorText(item.data)}</Text>;
   else if (failed || unreadable) body = <Text style={[muted, styles.line]}>The file could not be loaded.</Text>;
   else if (text === null || available === 0) body = <Text style={[muted, styles.line]}>Loading…</Text>;
   else if (isPicture(kind, mime)) body = <CardImage uri={`data:${mime};base64,${text}`} available={available} onFail={() => setUnreadable(true)} />;

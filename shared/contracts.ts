@@ -28,6 +28,16 @@ export const cardData = z.object({
 
 export type CardData = z.infer<typeof cardData>;
 
+const REASONS: Record<NonNullable<CardData["error"]>, string> = {
+  "not-found": "File not found.",
+  "not-allowed": "The file is outside the allowed folders.",
+  "wrong-type": "This file type is not shown.",
+  "too-large": "The file is too large or unreadable.",
+};
+
+/** What a card shows instead of its file, null when it shows the file. The agent is told in the same words. */
+export const errorText = ({ error, reason }: CardData): string | null => error && (reason ?? REASONS[error]);
+
 export const readRpc = defineRpc({
   name: "show-in-chat.read",
   input: z.object({ agentId: z.string(), rowId: z.string(), offset: z.number().int().nonnegative() }),

@@ -43,7 +43,8 @@ async function setup(t: TestContext) {
   }));
   const append = t.mock.fn(async (_row: Row) => {});
   const send = t.mock.fn(async (_text: string, _options: unknown) => {});
-  const ref = t.mock.fn((_agentId: string) => ({ timeline: { refetch, append }, send }));
+  const refresh = t.mock.fn(async (): Promise<unknown> => ({ agent: { archivedAt: null } }));
+  const ref = t.mock.fn((_agentId: string) => ({ timeline: { refetch, append }, refresh, send }));
   const paseo = { agents: { ref } };
   const agent = { id: "a1", cwd, background: false };
 
@@ -58,7 +59,7 @@ async function setup(t: TestContext) {
   const link = (rowId: string, mime: string) => rpc("show-in-chat.link", { agentId: "a1", rowId, mime }) as Promise<{ url: string }>;
   const rows = () => append.mock.calls.map((call) => call.arguments[0]);
   const file = (name: string, content: string | Buffer) => writeFile(path.join(cwd, name), content);
-  return { cwd, agent, hook, turn, read, reply, link, rows, file, refetch, send, ref, error };
+  return { cwd, agent, hook, turn, read, reply, link, rows, file, refetch, refresh, send, ref, error };
 }
 
 test("open.before appends the instruction, not for background agents nor history opens", async (t) => {
@@ -187,6 +188,50 @@ test("refused lines still get a card with the reason and no snapshot", async (t)
     ].map((data, i) => ({ rowId: rows()[i]!.id, ...data })),
   );
   for (const row of rows()) await assert.rejects(read(row.id) as Promise<unknown>);
+});
+
+test("failed cards tell the agent once, with path and reason, behind a turn that has already begun", async (t) => {
+  const { turn, file, send } = await setup(t);
+  await file("ok.html", "<p>x</p>");
+  await file("cut.pdf", "not a PDF");
+  await turn("<!-- show: ok.html -->");
+  assert.equal(send.mock.callCount(), 0);
+  await turn("<!-- show: missing.html --> <!-- show: ok.html --> <!-- show: cut.pdf -->");
+  assert.equal(send.mock.callCount(), 1);
+  const [text, options] = send.mock.calls[0]!.arguments;
+  assert.match(text, /\nmissing\.html: File not found\.\ncut\.pdf: .*(damaged|Poppler).*\n/);
+  assert.ok(!text.includes("ok.html"));
+  assert.deepEqual(options, { activeTurnBehavior: "queue" });
+});
+
+test("the turn right after the message about a failed card sends none, a later one does", async (t) => {
+  const { turn, send } = await setup(t);
+  const line = "<!-- show: missing.html -->";
+  await turn(line);
+  await turn(line);
+  assert.equal(send.mock.callCount(), 1);
+  await turn(line);
+  assert.equal(send.mock.callCount(), 2);
+  // The turn after the message may also fail or be stopped.
+  await turn("", { outcome: { kind: "canceled", reason: "stopped" } });
+  await turn(line);
+  assert.equal(send.mock.callCount(), 3);
+});
+
+test("an agent archived or deleted meanwhile is not woken by a failed card", async (t) => {
+  const { agent, hook, turn, refresh, rows, send } = await setup(t);
+  const line = "<!-- show: missing.html -->";
+  for (const found of [{ agent: { archivedAt: "2026-12-27T10:00:00.000Z" } }, { agent: null }, null]) {
+    refresh.mock.mockImplementationOnce(async () => found);
+    await turn(line);
+  }
+  assert.equal(rows().length, 3);
+  assert.equal(send.mock.callCount(), 0);
+  // One archived after its message starts afresh when it comes back.
+  await turn(line);
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-27T10:00:00.000Z" });
+  await turn(line);
+  assert.equal(send.mock.callCount(), 2);
 });
 
 test("a line whose file cannot be read gets a too-large card and the next line its own", async (t) => {
