@@ -14,15 +14,17 @@ sits at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.clie
 3. **Never restart the daemon from a script.** Load the plugin with
    `paseo plugin install <absolute path of this repository>` and pick up changes with
    `paseo plugin reload show-in-chat`.
-4. **Don't rely on Paseo's MCP tools.** With `daemon.mcp.injectIntoAgents` off, tools a plugin registers in
-   `agent.open.before` never reach an agent. The plugin talks to agents through the appended system prompt.
+4. **Don't rely on Paseo's MCP tools.** Tools a plugin registers in `agent.open.before` reach an agent only while
+   `daemon.tools.enabled` is on, and a user can turn it off. The plugin talks to agents through the appended system
+   prompt.
 5. **English only**: code, UI texts, docs, commits.
 6. **No private data** in tracked files or commits: no local paths, account details, names of other projects or
    usage numbers.
 
 ## Checks
 
-`npm test` and `npm run typecheck`. CI (`.github/workflows/ci.yml`) runs both on every push and pull request.
+`npm test` and `npm run typecheck`. CI (`.github/workflows/ci.yml`) runs both on every pull request and every push to
+`main`. The PDF tests are skipped where Poppler is missing.
 
 ## Releases
 
