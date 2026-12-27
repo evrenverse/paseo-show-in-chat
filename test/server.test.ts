@@ -10,6 +10,7 @@ import contribute from "../index.server.ts";
 import { INSTRUCTION } from "../server/lines.ts";
 import { SnapshotStore, validId } from "../server/store.ts";
 import { cardData } from "../shared/contracts.ts";
+import { A4, tinyPdf, withPoppler } from "./tiny-pdf.ts";
 
 type Handler = (first: unknown, context: unknown) => unknown;
 type Row = { type: string; id: string; kind: string; version: number; data: Record<string, unknown> };
@@ -140,6 +141,33 @@ test("an image card carries base64 of the file and no width", async (t) => {
   assert.deepEqual(row!.data, { rowId: row!.id, title: "shot.png", path: "shot.png", kind: "image", mime: "image/png", width: null, bytes: PNG.length, error: null, choices: [], anchor: null });
   const base64 = PNG.toString("base64");
   assert.deepEqual(await read(row!.id), { chunk: base64, total: base64.length });
+});
+
+test("a PDF gets the card of a page, also with a name like an option, and ignores width and anchor", withPoppler, async (t) => {
+  const { turn, read, rows, file } = await setup(t);
+  await file("-r.pdf", tinyPdf([A4]));
+  await turn('<!-- show: -r.pdf#page-2 width=640 choices="A|B" -->');
+  const [row] = rows();
+  const { chunk, total } = (await read(row!.id)) as { chunk: string; total: number };
+  assert.match(chunk, /^<!doctype html>[^]*<img alt="Page 1" src="data:image\/jpeg;base64,/);
+  assert.deepEqual(row!.data, { rowId: row!.id, title: "-r.pdf", path: "-r.pdf", kind: "html", mime: "text/html", width: null, bytes: total, error: null, choices: ["A", "B"], anchor: null });
+});
+
+test("a PDF that cannot be shown gets a card with its own reason", withPoppler, async (t) => {
+  const { turn, rows, file } = await setup(t);
+  await file("locked.pdf", tinyPdf([A4], { locked: true }));
+  await file("big.pdf", Buffer.alloc(21 * MB));
+  await turn("<!-- show: locked.pdf --> <!-- show: big.pdf --> <!-- show: missing.pdf -->");
+  assert.deepEqual(
+    rows().map(({ data: { error, reason } }) => [error, reason]),
+    [
+      // An error of its own would fail the schema of an app that still runs the older client.
+      ["too-large", "The PDF is protected with a password."],
+      ["too-large", undefined],
+      ["not-found", undefined],
+    ],
+  );
+  assert.equal(cardData.parse(rows()[0]!.data).reason, "The PDF is protected with a password.");
 });
 
 test("refused lines still get a card with the reason and no snapshot", async (t) => {

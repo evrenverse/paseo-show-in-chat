@@ -16,7 +16,10 @@ export const cardData = z.object({
   mime: z.string(),
   width: z.number().int().positive().nullable(),
   bytes: z.number().int().nonnegative(),
+  // An app that still runs an older client shows no card at all for a value it does not know: say more in `reason`.
   error: z.enum(["not-found", "not-allowed", "wrong-type", "too-large"]).nullable(),
+  // What the card says instead of the error's own text.
+  reason: z.string().optional(),
   // Rows written before choices existed have none.
   choices: z.array(z.string().min(1).max(100)).max(6).default([]),
   // Rows written before anchors existed open at the page's start.

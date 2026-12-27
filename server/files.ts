@@ -16,6 +16,8 @@ const MIMES: Record<string, string> = {
   ".gif": "image/gif",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
+  // Shown as a page made of its pages (pdf.ts).
+  ".pdf": "text/html",
 };
 
 export const SHOWN_MIMES: ReadonlySet<string> = new Set(Object.values(MIMES));
@@ -26,6 +28,8 @@ export function kindOf(file: string): FileKind | null {
   const mime = MIMES[path.extname(file).toLowerCase()];
   return mime === "text/html" ? "html" : mime ? "image" : null;
 }
+
+export const isPdf = (file: string): boolean => path.extname(file).toLowerCase() === ".pdf";
 
 export const allowedRoots = (cwd: string, uid: number): string[] => [cwd, `/tmp/claude-${uid}`];
 

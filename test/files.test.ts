@@ -53,8 +53,8 @@ test("roots compare whole path segments", () => {
 test("the allowed roots are cwd and the session scratchpads", () =>
   assert.deepEqual(allowedRoots("/home/u/proj", 1000), ["/home/u/proj", "/tmp/claude-1000"]));
 test("kinds and mimes", () => {
-  assert.deepEqual(["a.html", "a.htm", "a.PNG", "a.svg", "a.txt", ".env"].map(kindOf), ["html", "html", "image", "image", null, null]);
-  assert.deepEqual(["a.html", "a.htm", "a.svg", "a.jpg", "a.webp"].map(mimeOf), ["text/html", "text/html", "image/svg+xml", "image/jpeg", "image/webp"]);
+  assert.deepEqual(["a.html", "a.htm", "a.PNG", "a.svg", "a.PDF", "a.txt", ".env"].map(kindOf), ["html", "html", "image", "image", "html", null, null]);
+  assert.deepEqual(["a.html", "a.htm", "a.svg", "a.jpg", "a.webp", "a.pdf"].map(mimeOf), ["text/html", "text/html", "image/svg+xml", "image/jpeg", "image/webp", "text/html"]);
 });
 test("the worktrees of cwd's repository are roots by their real paths, one per path also with a space", async () => {
   const repo = path.join(tmp, "repo");

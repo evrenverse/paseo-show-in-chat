@@ -25,7 +25,7 @@ const REPLY_NOTES = { answered: "Already answered.", failed: "Answer not sent." 
 type CardProps = PluginTimelineItemProps<CardData> & { client: PluginClientContext };
 
 export function Card({ client, agentId, item, theme, layout }: CardProps) {
-  const { rowId, title, path, kind, mime, width, bytes, error, choices, anchor } = item.data;
+  const { rowId, title, path, kind, mime, width, bytes, error, reason, choices, anchor } = item.data;
   const { text, failed } = useSnapshot(client, agentId, rowId, error === null);
   const local = useOnDaemonComputer(client, agentId, rowId, mime, error === null && mayProbe(layout.platform, DESKTOP, HOSTNAME));
   const [available, setAvailable] = useState(0);
@@ -56,7 +56,7 @@ export function Card({ client, agentId, item, theme, layout }: CardProps) {
     });
 
   let body;
-  if (error !== null) body = <Text style={[muted, styles.line]}>{REASONS[error]}</Text>;
+  if (error !== null) body = <Text style={[muted, styles.line]}>{reason ?? REASONS[error]}</Text>;
   else if (failed || unreadable) body = <Text style={[muted, styles.line]}>The file could not be loaded.</Text>;
   else if (text === null || available === 0) body = <Text style={[muted, styles.line]}>Loading…</Text>;
   else if (isPicture(kind, mime)) body = <CardImage uri={`data:${mime};base64,${text}`} available={available} onFail={() => setUnreadable(true)} />;

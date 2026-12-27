@@ -3,9 +3,10 @@ import { readFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import path from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { allowedRoots, kindOf, mimeOf, resolveAllowed, worktreeRoots, type FileKind } from "./server/files.ts";
+import { allowedRoots, isPdf, kindOf, mimeOf, resolveAllowed, worktreeRoots, type FileKind } from "./server/files.ts";
 import { inlineImages } from "./server/inline.ts";
 import { INSTRUCTION, parseShowLines, turnText, type ShowLine } from "./server/lines.ts";
+import { PdfError, pdfPage } from "./server/pdf.ts";
 import { SnapshotStore } from "./server/store.ts";
 import { SnapshotWeb } from "./server/web.ts";
 import { CARD_KIND, CARD_VERSION, MAX_BYTES, linkRpc, readRpc, replyRpc, type CardData } from "./shared/contracts.ts";
@@ -19,7 +20,7 @@ async function guard<T>(hook: string, body: () => T | Promise<T>): Promise<T | u
   }
 }
 
-// The snapshot's text (HTML with images inlined, or an image's base64) and its size; content null over the cap.
+// The snapshot's text (HTML with images inlined or made from a PDF, or an image's base64) and its size; content null over the cap.
 // A file over the cap is never read.
 async function snapshot(real: string, kind: FileKind, size: number, roots: readonly string[]): Promise<{ bytes: number; content: string | null }> {
   if (size > MAX_BYTES) return { bytes: size, content: null };
@@ -27,30 +28,32 @@ async function snapshot(real: string, kind: FileKind, size: number, roots: reado
     const file = await readFile(real);
     return { bytes: file.length, content: file.length > MAX_BYTES ? null : file.toString("base64") };
   }
-  const html = await inlineImages(await readFile(real, "utf8"), path.dirname(real), roots);
+  const html = isPdf(real) ? await pdfPage(real) : await inlineImages(await readFile(real, "utf8"), path.dirname(real), roots);
   const bytes = Buffer.byteLength(html);
   return { bytes, content: bytes > MAX_BYTES ? null : html };
 }
 
 async function card(rowId: string, line: ShowLine, cwd: string, roots: readonly string[]): Promise<{ data: CardData; content: string | null }> {
   const resolved = await resolveAllowed(line.path, cwd, roots);
+  const file = resolved.ok ? resolved.real : line.path;
   const kind = resolved.ok ? resolved.kind : (kindOf(line.path) ?? "html");
   const data: CardData = {
     rowId,
     title: line.title ?? path.basename(line.path),
     path: line.path,
     kind,
-    mime: mimeOf(resolved.ok ? resolved.real : line.path),
-    width: kind === "html" ? line.width : null,
+    mime: mimeOf(file),
+    width: kind === "html" && !isPdf(file) ? line.width : null,
     bytes: 0,
     error: resolved.ok ? null : resolved.error,
     choices: line.choices,
-    anchor: line.anchor,
+    anchor: isPdf(file) ? null : line.anchor,
   };
   if (!resolved.ok) return { data, content: null };
   // A line that cannot be read or inlined (a RangeError on huge images) still gets its card.
   const { bytes, content } = await snapshot(resolved.real, kind, resolved.size, roots).catch((error: unknown) => {
     console.error(`show ${line.path} failed`, error);
+    if (error instanceof PdfError) data.reason = error.message;
     return { bytes: 0, content: null };
   });
   return { data: { ...data, bytes, error: content === null ? "too-large" : null }, content };

@@ -1,8 +1,8 @@
 # Show in chat for Paseo
 
 An agent of [Paseo](https://paseo.sh) shows a file from its workspace as a card under its message by writing one
-hidden line. HTML pages run their scripts in a sandboxed frame, images show as images, and **Show full size** opens
-the file on its own screen. On the computer that runs Paseo's daemon, **Show in default browser** opens it in the
+hidden line. HTML pages run their scripts in a sandboxed frame, images show as images, a PDF shows its pages, and
+**Show full size** opens the file on its own screen. On the computer that runs Paseo's daemon, **Show in default browser** opens it in the
 system's browser. Only the line enters the agent's context, never the file.
 
 ## Install
@@ -12,7 +12,8 @@ paseo plugin add git:evrenverse/paseo-show-in-chat
 ```
 
 You need a Paseo daemon 0.20.0 or newer. The plugin runs on the daemon, and every app connected to that daemon shows
-the cards.
+the cards. PDFs also need [Poppler](https://poppler.freedesktop.org) on the daemon's computer (`pdftoppm` and `pdfinfo`,
+the package `poppler-utils` on Debian and Ubuntu, `poppler` in Homebrew).
 
 To stay on a release instead of `main`, add its tag, for example `--ref v0.1.0`. The
 [releases](https://github.com/evrenverse/paseo-show-in-chat/releases) list every version.
@@ -36,7 +37,7 @@ The plugin appends an instruction of about 1,700 characters to each agent's syst
 - **path**: absolute, without spaces. A relative path is looked up in the folder the chat started in, then in the other
   worktrees of its repository, where it counts if exactly one has the file. An optional `#anchor` opens the page there.
 - **title**: optional, defaults to the file name.
-- **width**: HTML only. The page is laid out at that width and scaled down to fit the card. Without it the card grows
+- **width**: HTML pages only. The page is laid out at that width and scaled down to fit the card. Without it the card grows
   with its page, so a page that fills the window (`height: 100vh`) needs one.
 - **choices**: up to 6 buttons under the card. The clicked text goes to the agent as the user's answer.
 
@@ -47,8 +48,12 @@ path with a space as "File not found") instead of nothing.
 
 ## What can be shown
 
-- HTML pages (`.html`, `.htm`) and `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.svg` images, up to 20 MB. A
-  larger file is not read.
+- HTML pages (`.html`, `.htm`), PDFs (`.pdf`) and `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.svg` images, up to
+  20 MB. A larger file is not read.
+- A PDF is turned into pictures of its pages, so its text cannot be selected or searched. The card shows the first 30
+  pages, or fewer when these pass 20 MB or take longer than 20 seconds, and then ends with a line such as "30 of 221
+  pages". Pages are drawn at 130 dpi, large formats with 4,000 pixels on the longer edge; on a wide screen a click
+  enlarges them. An `#anchor` and a `width` are ignored. A PDF with a password is not shown.
 - Files in the agent's working folder, in a worktree that git confirms as one of the same repository, or in the
   Claude Code scratch folder `/tmp/claude-<uid>`, which all Claude Code sessions of the user share. Anything else
   is refused.
