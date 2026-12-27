@@ -28,7 +28,7 @@ paseo plugin remove show-in-chat
 
 ## How agents use it
 
-The plugin appends an instruction of about 1,700 characters to each agent's system prompt. The agent then writes a line such as:
+The plugin appends an instruction of about 1,850 characters to each agent's system prompt. The agent then writes a line such as:
 
 ```html
 <!-- show: /home/you/shop/docs/draft.html#pricing "Checkout draft" width=1280 choices="Take A|Take B" -->
@@ -58,9 +58,9 @@ with the path and the reason, so it can write the line again. The turn that foll
 - Files in the agent's working folder, in a worktree that git confirms as one of the same repository, or in the
   Claude Code scratch folder `/tmp/claude-<uid>`, which all Claude Code sessions of the user share. Anything else
   is refused.
-- Images a page references by relative path in a `src` or `href` value, or in a quoted script string starting with
-  `./` or `../`, are inlined and count toward the 20 MB. CSS `url()`, `srcset`, `poster` and paths with a query or
-  `%20` are not. Pages get no network: inline CSS and scripts, no web fonts or CDN scripts.
+- Images a page references by relative path in a `src` or `href` value, or anywhere in quotes starting with `./` or
+  `../` (a script string, a CSS `url("./a.png")`), are inlined and count toward the 20 MB. Other CSS `url()`s, a
+  `srcset` with sizes and paths with a query or `%20` are not. Pages get no network: inline CSS and scripts, no web fonts or CDN scripts.
 - On Android, two fingers zoom in **Show full size**, up to 4x or to the page's own size if that is more, and one finger
   scrolls the zoomed page. Paseo's frame turns the WebView's own pinch zoom off there. The first tap on a card that is
   only partly in view also makes the chat scroll to it; the tap still counts.

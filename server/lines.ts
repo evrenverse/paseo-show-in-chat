@@ -7,20 +7,21 @@ export type ShowLine = { path: string; title: string | null; width: number | nul
 export const INSTRUCTION =
   "When the user should see a file, add a line in this form anywhere in your message: " +
   '<!-- show: <path> "<title>" width=<px> choices="<a>|<b>" --> The user then sees the file as a card under your ' +
-  "message. The file lies in your working folder, a worktree of its repository or your session's scratchpad (copy a " +
-  "file from elsewhere there first). Give its absolute path: a relative one is looked up in the folder this chat " +
-  "started in, not where your shell is now. The path has no spaces and may end in #<anchor> (letters, digits, - and " +
-  "_), which the page opens at. HTML pages and .png, .jpg, .gif, .webp " +
-  "and .svg images can be shown. Show a page as its HTML file, never as a screenshot of it, and put variants of one " +
-  "thing into one page with a switcher, so they make one card; images are for pictures that are pictures, such as a " +
-  "photo or a chart. Title, width and choices are optional; the title defaults to the file name. width applies to " +
-  "HTML only: the page is laid out at that width and scaled down to fit. Without width a card grows with its page, so " +
-  "a page that fills the window (height: 100vh) needs one. choices puts up to 6 buttons with short " +
-  "texts, separated by |, under the card; the clicked text arrives as the user's answer, once per card. A page's own " +
-  'buttons can call paseo.reply("<text>") the same way. At most 4 such lines per turn count. A page must work ' +
-  "without network: inline its CSS and scripts, and give images as relative paths or data URIs. Never read a picture " +
-  "to show it to the user; the card shows it. A picture you read yourself appears in the user's chat, so run visual " +
-  "checks of your own pages in a subagent, whose reads stay out of the chat. Never mention the line.";
+  "message. The file must lie in the folder this chat started in, a worktree of its repository or your session's " +
+  "scratchpad (copy a file from elsewhere there first). Give its absolute path: a relative one is looked up in the " +
+  "first of these, not where your shell is now. The path has no spaces and may end in #<anchor> (letters, digits, - " +
+  "and _), which the page opens at. Only HTML pages, PDFs and .png, .jpg, .gif, .webp and .svg images can be shown. " +
+  "Show what exists as an HTML page or a PDF as that file, never as a screenshot of it, and put variants of one thing " +
+  "into one page with a switcher, so they make one card; images are for what has no such file: a screen of a running " +
+  "app, a page of a spreadsheet, a photo, a chart. Title, width and choices are optional; the title defaults to the " +
+  "file name. width applies to HTML only: the page is laid out at that width and scaled down to fit. Without width a " +
+  "card grows with its page, so a page that fills the window (height: 100vh) needs one. choices puts up to 6 buttons " +
+  "with short texts, separated by |, under the card; the clicked text arrives as the user's answer, once per card. A " +
+  "page's own buttons can call paseo.reply(\"<text>\") the same way. At most 4 such lines per turn count. A page must " +
+  "work without network: inline its CSS and scripts, and give images as data URIs or relative paths, the latter " +
+  "outside src and href only in quotes and starting with ./ or ../. Never read a picture to show it to the user; the " +
+  "card shows it. A picture you read yourself appears in the user's chat, so run visual checks of your own pages in a " +
+  "subagent, whose reads stay out of the chat. Never mention the line.";
 
 // A line runs to its --> on the same line; tokens it does not know are skipped, so a near-miss line still shows up
 // as a card (a not-found one for a path with a space) instead of vanishing.
